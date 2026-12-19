@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package opsjp.roamfund.ui.trips
 
@@ -16,8 +16,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +63,7 @@ fun TripScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onSplit: () -> Unit,
+    onStats: () -> Unit,
     onAddExpense: () -> Unit,
     onOpenExpense: (Long) -> Unit,
 ) {
@@ -64,6 +75,11 @@ fun TripScreen(
     val travellers by remember(tripId) { db.trips().observeTravellers(tripId) }.collectAsState(initial = emptyList())
     val names = travellers.associate { it.id to it.name }
 
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var categoryFilter by rememberSaveable { mutableStateOf(listOf<Long>()) }
+    var menuOpen by remember { mutableStateOf(false) }
+
     // Download rates while likely online, so adding expenses later works offline.
     val rates = rates()
     LaunchedEffect(trip?.homeCurrency) { trip?.homeCurrency?.let { rates.refresh(it) } }
@@ -74,8 +90,16 @@ fun TripScreen(
                 title = { Text(trip?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
-                    IconButton(onClick = onSplit) { Icon(Icons.Default.Person, "Travellers & balances") }
-                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit trip") }
+                    IconButton(onClick = {
+                        searching = !searching
+                        if (!searching) { query = ""; categoryFilter = emptyList() }
+                    }) { Icon(if (searching) Icons.Default.Close else Icons.Default.Search, if (searching) "Close search" else "Search") }
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More") }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Stats") }, onClick = { menuOpen = false; onStats() })
+                        DropdownMenuItem(text = { Text("Travellers & balances") }, onClick = { menuOpen = false; onSplit() })
+                        DropdownMenuItem(text = { Text("Edit trip") }, onClick = { menuOpen = false; onEdit() })
+                    }
                 },
             )
         },
@@ -88,18 +112,62 @@ fun TripScreen(
         },
     ) { padding ->
         val t = trip ?: return@Scaffold
-        val days = expenses.groupBy { it.date }
+        val filtering = searching && (query.isNotBlank() || categoryFilter.isNotEmpty())
+        val shown = if (!filtering) expenses else expenses.filter { e ->
+            val text = listOfNotNull(e.note, byId[e.categoryId]?.name, e.paymentMethod, names[e.paidById], e.currency).joinToString(" ")
+            text.contains(query.trim(), ignoreCase = true) && (categoryFilter.isEmpty() || e.categoryId in categoryFilter)
+        }
+        val days = shown.groupBy { it.date }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 88.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item { SummaryCard(t, expenses) }
+            if (searching) {
+                item {
+                    SearchBar(
+                        query = query,
+                        onQuery = { query = it },
+                        categories = categories.filter { c -> expenses.any { it.categoryId == c.id } },
+                        selected = categoryFilter,
+                        onSelected = { categoryFilter = it },
+                    )
+                }
+                if (filtering) {
+                    item {
+                        Text(
+                            "${shown.size} of ${expenses.size} expenses · ${formatMoney(shown.sumOf { it.homeAmountMinor }, t.homeCurrency)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                    }
+                }
+            }
             if (expenses.isEmpty()) {
                 item { Text("No expenses yet", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             days.forEach { (date, list) ->
                 item(key = "day-$date") { DayHeader(date, list.sumOf { it.homeAmountMinor }, t.homeCurrency) }
                 items(list, key = { it.id }) { e -> ExpenseRow(e, byId[e.categoryId], names[e.paidById], t.homeCurrency, onClick = { onOpenExpense(e.id) }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchBar(query: String, onQuery: (String) -> Unit, categories: List<Category>, selected: List<Long>, onSelected: (List<Long>) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQuery,
+            placeholder = { Text("Search notes, categories, people") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            categories.forEach { c ->
+                val on = c.id in selected
+                FilterChip(selected = on, onClick = { onSelected(if (on) selected - c.id else selected + c.id) }, label = { Text("${c.emoji} ${c.name}") })
             }
         }
     }
