@@ -1,7 +1,10 @@
 package opsjp.roamfund.money
 
 import java.math.BigDecimal
+import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MoneyTest {
@@ -32,5 +35,33 @@ class MoneyTest {
 
     @Test fun refundsStayNegative() {
         assertEquals(-56000, convert(-1000, "JPY", BigDecimal("0.56"), "INR"))
+    }
+
+    @Test fun parsesUserInput() {
+        assertEquals(1250L, parseMinor("12.5", "INR"))
+        assertEquals(1250L, parseMinor(" 12.50 ", "INR"))
+        assertEquals(1250L, parseMinor("12.500", "INR"))
+        assertEquals(123450L, parseMinor("1,234.50", "INR"))
+        assertEquals(10000L, parseMinor("100", "INR"))
+        assertEquals(1000L, parseMinor("1000", "JPY"))
+        assertEquals(-500L, parseMinor("-5", "INR"))
+    }
+
+    @Test fun rejectsBadInput() {
+        assertNull(parseMinor("", "INR"))
+        assertNull(parseMinor("abc", "INR"))
+        assertNull(parseMinor("12.505", "INR"))
+        assertNull(parseMinor("1000.5", "JPY"))
+    }
+
+    @Test fun plainTextRoundTrips() {
+        assertEquals("1234.50", toPlain(123450, "INR"))
+        assertEquals("1000", toPlain(1000, "JPY"))
+        assertEquals(123450L, parseMinor(toPlain(123450, "INR"), "INR"))
+    }
+
+    @Test fun formatsWithCurrencyDigits() {
+        assertTrue(formatMoney(123450, "INR", Locale.US).contains("1,234.50"))
+        assertTrue(formatMoney(1000, "JPY", Locale.US).endsWith("1,000"))
     }
 }
