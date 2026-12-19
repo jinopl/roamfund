@@ -2,7 +2,16 @@
 
 package opsjp.roamfund.ui.trips
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import opsjp.roamfund.data.export.tripCsv
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,6 +89,21 @@ fun TripScreen(
     var categoryFilter by rememberSaveable { mutableStateOf(listOf<Long>()) }
     var menuOpen by remember { mutableStateOf(false) }
 
+    val shares by remember(tripId) { db.expenses().observeSharesForTrip(tripId) }.collectAsState(initial = emptyList())
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val t = trip
+        if (uri == null || t == null) return@rememberLauncherForActivityResult
+        val csv = tripCsv(t, expenses, byId, names, shares)
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(csv.toByteArray()) } }.isSuccess
+            }
+            Toast.makeText(context, if (ok) "CSV saved" else "Couldn't save CSV", Toast.LENGTH_LONG).show()
+        }
+    }
+
     // Download rates while likely online, so adding expenses later works offline.
     val rates = rates()
     LaunchedEffect(trip?.homeCurrency) { trip?.homeCurrency?.let { rates.refresh(it) } }
@@ -98,6 +122,10 @@ fun TripScreen(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(text = { Text("Stats") }, onClick = { menuOpen = false; onStats() })
                         DropdownMenuItem(text = { Text("Travellers & balances") }, onClick = { menuOpen = false; onSplit() })
+                        DropdownMenuItem(text = { Text("Export CSV") }, onClick = {
+                            menuOpen = false
+                            exportCsv.launch("${trip?.name ?: "trip"}.csv")
+                        })
                         DropdownMenuItem(text = { Text("Edit trip") }, onClick = { menuOpen = false; onEdit() })
                     }
                 },
