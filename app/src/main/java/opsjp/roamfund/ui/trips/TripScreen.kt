@@ -2,6 +2,11 @@
 
 package opsjp.roamfund.ui.trips
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import opsjp.roamfund.ui.icons.SwapHoriz
@@ -60,8 +65,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -319,57 +322,97 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, categories: List
     }
 }
 
+/** Trip status, then two tiles: the whole trip against its budget, and today against the daily plan. */
 @Composable
 private fun SummaryCard(trip: Trip, expenses: List<Expense>) {
     val today = LocalDate.now()
     val s = summarize(trip.budgetMinor, trip.startDate, trip.endDate, today, expenses.map { it.homeAmountMinor })
     val c = trip.homeCurrency
-    val over = s.remaining != null && s.remaining < 0
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(tripStatus(trip.startDate, trip.endDate, today), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                trip.budgetMinor?.takeIf { it > 0 }?.let { budget ->
-                    BudgetRing(s.spent, budget)
-                    Spacer(Modifier.width(16.dp))
-                }
-                Column {
-                    Text("Spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(moneyText(s.spent, c), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
+    val budget = trip.budgetMinor?.takeIf { it > 0 }
+    val underWay = today >= trip.startDate && (trip.endDate == null || today <= trip.endDate)
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(tripStatus(trip.startDate, trip.endDate, today), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tile("Trip", Modifier.weight(1f), ring = budget?.let { { BudgetRing(s.spent, it, 44.dp, 5.dp, MaterialTheme.typography.labelSmall) } }) {
+                TileAmount(moneyText(s.spent, c))
+                budget?.let { TileNote("of ${formatMoney(it, c)}") }
+                s.remaining?.let {
+                    if (it < 0) TileNote("Over by ${formatMoney(-it, c)}", negative = true) else TileNote("${formatMoney(it, c)} left")
                 }
             }
-            Row {
-                s.remaining?.let {
-                    if (over) Stat("Over by", formatMoney(-it, c), Modifier.weight(1f), negative = true)
-                    else Stat("Remaining", formatMoney(it, c), Modifier.weight(1f))
+            if (underWay) {
+                val spentToday = expenses.filter { it.date == today }.sumOf { it.homeAmountMinor }
+                val plan = s.dailyBudget
+                val over = plan != null && spentToday > plan
+                Tile("Today", Modifier.weight(1f)) {
+                    TileAmount(moneyText(spentToday, c), negative = over)
+                    if (plan != null) {
+                        TileNote("of ${formatMoney(plan, c)}")
+                        TileBar(if (plan > 0) spentToday.toFloat() / plan else 1f, over)
+                        TileNote(if (over) "${formatMoney(spentToday - plan, c)} over today" else "${formatMoney(plan - spentToday, c)} left today", negative = over)
+                    } else {
+                        s.dailyAverage?.let { TileNote("${formatMoney(it, c)} a day on average") }
+                    }
                 }
-                Stat(
-                    "Daily average",
-                    s.dailyAverage?.let { formatMoney(it, c) } ?: "—",
-                    Modifier.weight(1f),
-                    negative = s.dailyAverage != null && s.dailyBudget != null && s.dailyAverage > s.dailyBudget,
-                    note = s.dailyBudget?.let { "of ${formatMoney(it, c)} a day" },
-                )
-                // Once over budget there is nothing left to spread over the remaining days.
-                s.remainingPerDay?.takeIf { !over }?.let { Stat("Left per day", formatMoney(it, c), Modifier.weight(1f)) }
+            } else if (s.dailyAverage != null || s.dailyBudget != null) {
+                // Before or after the trip there is no "today": show the pace instead.
+                val avg = s.dailyAverage
+                val plan = s.dailyBudget
+                Tile(if (avg != null) "Daily average" else "Daily budget", Modifier.weight(1f)) {
+                    TileAmount(moneyText(avg ?: plan!!, c), negative = avg != null && plan != null && avg > plan)
+                    if (avg != null && plan != null) TileNote("of ${formatMoney(plan, c)} a day")
+                }
             }
         }
     }
 }
 
+/** One half of the summary: a label (and optional ring) on top, figures below. */
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier, negative: Boolean = false, note: String? = null) {
-    Column(modifier) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            value,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (negative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+private fun Tile(label: String, modifier: Modifier, ring: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    Column(
+        modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.large).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        // Same header height in both tiles, so the amounts line up.
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            ring?.invoke()
+        }
+        content()
+    }
+}
+
+@Composable
+private fun TileAmount(text: AnnotatedString, negative: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+        color = if (negative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+    )
+}
+
+@Composable
+private fun TileNote(text: String, negative: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (negative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Thin progress bar; full and coral once over. */
+@Composable
+private fun TileBar(fraction: Float, over: Boolean) {
+    Box(
+        Modifier.padding(vertical = 6.dp).fillMaxWidth().height(6.dp)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), MaterialTheme.shapes.extraSmall),
+    ) {
+        Box(
+            Modifier.fillMaxWidth(if (over) 1f else fraction.coerceIn(0f, 1f)).height(6.dp)
+                .background(if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, MaterialTheme.shapes.extraSmall),
         )
-        note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
