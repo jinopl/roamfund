@@ -4,6 +4,7 @@ package opsjp.roamfund.ui.expense
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -162,7 +163,11 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
 
     // Replaces the current photo with one just picked or taken; an unsaved earlier pick is discarded.
     fun takeReceipt(uri: Uri) = scope.launch {
-        val name = withContext(Dispatchers.IO) { runCatching { importReceipt(context, uri) }.getOrNull() } ?: return@launch
+        val name = withContext(Dispatchers.IO) { runCatching { importReceipt(context, uri) }.getOrNull() }
+        if (name == null) {
+            Toast.makeText(context, "Couldn't read that photo", Toast.LENGTH_LONG).show()
+            return@launch
+        }
         if (receipt != originalReceipt) deleteReceipt(context, receipt)
         receipt = name
     }

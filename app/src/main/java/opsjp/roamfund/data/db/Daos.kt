@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 import java.math.BigDecimal
+import opsjp.roamfund.data.backup.BackupData
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -89,6 +90,37 @@ interface ExpenseDao {
         deleteShares(id)
         insertShares(shares.map { (traveller, weight) -> ExpenseShare(id, traveller, weight) })
         return id
+    }
+}
+
+@Dao
+interface BackupDao {
+    @Query("SELECT * FROM categories ORDER BY id") suspend fun categories(): List<Category>
+    @Query("SELECT * FROM trips ORDER BY id") suspend fun trips(): List<Trip>
+    @Query("SELECT * FROM travellers ORDER BY id") suspend fun travellers(): List<Traveller>
+    @Query("SELECT * FROM expenses ORDER BY id") suspend fun expenses(): List<Expense>
+    @Query("SELECT * FROM expense_shares ORDER BY expenseId, travellerId") suspend fun shares(): List<ExpenseShare>
+
+    // Deleting trips cascades to their travellers, expenses and shares.
+    @Query("DELETE FROM trips") suspend fun clearTrips()
+    @Query("DELETE FROM categories") suspend fun clearCategories()
+
+    @Insert suspend fun insertCategories(items: List<Category>)
+    @Insert suspend fun insertTrips(items: List<Trip>)
+    @Insert suspend fun insertTravellers(items: List<Traveller>)
+    @Insert suspend fun insertExpenses(items: List<Expense>)
+    @Insert suspend fun insertShares(items: List<ExpenseShare>)
+
+    /** Replaces everything with a backup's contents, keeping its ids. All or nothing. */
+    @Transaction
+    suspend fun replaceAll(data: BackupData) {
+        clearTrips()
+        clearCategories()
+        insertCategories(data.categories)
+        insertTrips(data.trips)
+        insertTravellers(data.travellers)
+        insertExpenses(data.expenses)
+        insertShares(data.shares)
     }
 }
 

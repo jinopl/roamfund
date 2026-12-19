@@ -16,6 +16,7 @@ abstract class RoamfundDb : RoomDatabase() {
     abstract fun trips(): TripDao
     abstract fun expenses(): ExpenseDao
     abstract fun categories(): CategoryDao
+    abstract fun backup(): BackupDao
 
     companion object {
         fun build(context: Context, name: String? = "roamfund.db"): RoamfundDb {

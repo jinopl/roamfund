@@ -8,20 +8,24 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.math.BigDecimal
 import java.time.LocalDate
+import kotlinx.serialization.Serializable
 
 // Amounts are Longs in minor units (see money/Money.kt).
+// Entities are also the backup format (data/backup), so field changes need a backup format bump.
 
 @Entity(tableName = "trips")
+@Serializable
 data class Trip(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val homeCurrency: String,
     val budgetMinor: Long?,
-    val startDate: LocalDate,
-    val endDate: LocalDate?,
+    @Serializable(with = LocalDateText::class) val startDate: LocalDate,
+    @Serializable(with = LocalDateText::class) val endDate: LocalDate?,
 )
 
 @Entity(tableName = "categories")
+@Serializable
 data class Category(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -33,6 +37,7 @@ data class Category(
     foreignKeys = [ForeignKey(Trip::class, ["id"], ["tripId"], onDelete = CASCADE)],
     indices = [Index("tripId")],
 )
+@Serializable
 data class Traveller(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val tripId: Long,
@@ -48,6 +53,7 @@ data class Traveller(
     ],
     indices = [Index("tripId"), Index("categoryId"), Index("paidById")],
 )
+@Serializable
 data class Expense(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val tripId: Long,
@@ -55,10 +61,10 @@ data class Expense(
     val amountMinor: Long,
     val currency: String,
     /** What one unit of [currency] was worth in the trip's home currency when entered. */
-    val rateToHome: BigDecimal,
+    @Serializable(with = DecimalText::class) val rateToHome: BigDecimal,
     /** [amountMinor] converted with [rateToHome], stored so totals are exact sums. */
     val homeAmountMinor: Long,
-    val date: LocalDate,
+    @Serializable(with = LocalDateText::class) val date: LocalDate,
     val categoryId: Long?,
     val note: String = "",
     val paymentMethod: String? = null,
@@ -80,6 +86,7 @@ data class Expense(
     ],
     indices = [Index("travellerId")],
 )
+@Serializable
 data class ExpenseShare(
     val expenseId: Long,
     val travellerId: Long,

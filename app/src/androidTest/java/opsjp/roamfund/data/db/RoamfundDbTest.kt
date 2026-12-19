@@ -75,4 +75,27 @@ class RoamfundDbTest {
         assertEquals(1, db.trips().travellerUses(ann)) // still the payer
         assertEquals(listOf(ExpenseShare(id, bob, 1500)), db.expenses().observeSharesForTrip(tripId).first())
     }
+
+    @Test fun backupRestoresIntoFreshDatabaseUnchanged() = runBlocking {
+        val tripId = newTrip()
+        val ann = db.trips().upsertTraveller(Traveller(tripId = tripId, name = "Ann"))
+        val bob = db.trips().upsertTraveller(Traveller(tripId = tripId, name = "Bob"))
+        db.expenses().save(expense(tripId, 2).copy(paidById = ann, receiptFile = "r.jpg"), mapOf(ann to 500L, bob to 1000L))
+        db.expenses().save(expense(tripId, null), emptyMap())
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val original = opsjp.roamfund.data.backup.Backups(context, db).snapshot()
+
+        val fresh = RoamfundDb.build(context, name = null)
+        try {
+            fresh.trips().upsert(Trip(name = "Will be replaced", homeCurrency = "EUR", budgetMinor = null, startDate = LocalDate.of(2020, 1, 1), endDate = null))
+            fresh.backup().replaceAll(original)
+            val restored = opsjp.roamfund.data.backup.Backups(context, fresh).snapshot()
+            assertEquals(original.copy(exportedAt = ""), restored.copy(exportedAt = ""))
+            // New rows continue after restored ids.
+            val next = fresh.trips().upsert(Trip(name = "Next", homeCurrency = "INR", budgetMinor = null, startDate = LocalDate.of(2027, 1, 1), endDate = null))
+            assertEquals(original.trips.maxOf { it.id } + 1, next)
+        } finally {
+            fresh.close()
+        }
+    }
 }
