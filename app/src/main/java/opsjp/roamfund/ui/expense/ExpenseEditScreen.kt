@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -67,7 +68,11 @@ import opsjp.roamfund.data.db.Expense
 import opsjp.roamfund.data.deleteReceipt
 import opsjp.roamfund.data.importReceipt
 import opsjp.roamfund.data.receiptFile
+import opsjp.roamfund.data.db.RoamfundDb
+import opsjp.roamfund.data.rates.RateTable
 import opsjp.roamfund.db
+import opsjp.roamfund.rates
+import opsjp.roamfund.ui.common.dateFormat
 import opsjp.roamfund.money.convert
 import opsjp.roamfund.money.formatMoney
 import opsjp.roamfund.money.parseMinor
@@ -81,6 +86,7 @@ private val PAYMENT_METHODS = listOf("Cash", "Card", "UPI")
 @Composable
 fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
     val db = db()
+    val rates = rates()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val trip by remember(tripId) { db.trips().observe(tripId) }.collectAsState(initial = null)
@@ -90,6 +96,9 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
     var amountText by rememberSaveable { mutableStateOf("") }
     var currency by rememberSaveable { mutableStateOf("") }
     var rateText by rememberSaveable { mutableStateOf("") }
+    // Once the user types a rate (or the expense already has one), fresh market rates no longer overwrite it.
+    var rateLocked by rememberSaveable { mutableStateOf(expenseId != null) }
+    var table by remember { mutableStateOf<RateTable?>(null) }
     var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     var note by rememberSaveable { mutableStateOf("") }
@@ -115,9 +124,20 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
             originalReceipt = e.receiptFile
         } else {
             currency = db.expenses().lastCurrency(tripId) ?: home
-            rateText = db.expenses().lastRate(tripId, currency)?.toPlainString() ?: ""
         }
         loaded = true
+    }
+
+    // Saved rates first (works offline), then a fresh download if they are old.
+    LaunchedEffect(trip?.homeCurrency, loaded) {
+        val home = trip?.homeCurrency ?: return@LaunchedEffect
+        if (!loaded) return@LaunchedEffect
+        table = rates.cached(home)
+        if (!rateLocked) rateText = suggestedRate(currency, table, tripId, db)
+        rates.refresh(home)?.let { fresh ->
+            table = fresh
+            if (!rateLocked) rateText = suggestedRate(currency, fresh, tripId, db)
+        }
     }
     val home = trip?.homeCurrency
     if (!loaded || home == null) return
@@ -173,19 +193,28 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
                 CurrencyField("Currency", currency, onPick = { picked ->
                     if (picked != currency) {
                         currency = picked
-                        scope.launch { rateText = db.expenses().lastRate(tripId, picked)?.toPlainString() ?: "" }
+                        rateLocked = false
+                        scope.launch { rateText = suggestedRate(picked, table, tripId, db) }
                     }
                 }, modifier = Modifier.weight(1f))
             }
             if (foreign) {
                 OutlinedTextField(
                     value = rateText,
-                    onValueChange = { rateText = it },
+                    onValueChange = { rateText = it; rateLocked = true },
                     label = { Text("1 $currency = ? $home") },
                     isError = rateText.isNotBlank() && rate == null,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    supportingText = { homeAmount?.let { Text("= " + formatMoney(it, home)) } },
+                    supportingText = {
+                        val market = table?.toBase(currency)
+                        val source = if (market != null && rate != null && rate.compareTo(market) == 0) {
+                            "Market rate, ${table!!.updated.atZone(ZoneId.systemDefault()).toLocalDate().format(dateFormat)} · ExchangeRate-API"
+                        } else {
+                            "Your rate" + (market?.let { " · market ${it.toPlainString()}" } ?: "")
+                        }
+                        Text(listOfNotNull(homeAmount?.let { "= " + formatMoney(it, home) }, source).joinToString("\n"))
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -299,3 +328,7 @@ private fun ReceiptImage(name: String, modifier: Modifier, scale: ContentScale =
     }
     bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Receipt", modifier = modifier, contentScale = scale) }
 }
+
+/** Market rate when known, else the last rate used for this currency on the trip, else empty. */
+private suspend fun suggestedRate(currency: String, table: RateTable?, tripId: Long, db: RoamfundDb): String =
+    (table?.toBase(currency) ?: db.expenses().lastRate(tripId, currency))?.toPlainString() ?: ""

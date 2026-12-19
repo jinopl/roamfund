@@ -28,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import opsjp.roamfund.data.db.Category
 import opsjp.roamfund.data.db.Expense
 import opsjp.roamfund.data.db.Trip
 import opsjp.roamfund.db
+import opsjp.roamfund.rates
 import opsjp.roamfund.money.formatMoney
 import opsjp.roamfund.money.summarize
 import opsjp.roamfund.ui.common.dayFormat
@@ -57,6 +59,10 @@ fun TripScreen(
     val expenses by remember(tripId) { db.expenses().observeForTrip(tripId) }.collectAsState(initial = emptyList())
     val categories by remember { db.categories().observeAll() }.collectAsState(initial = emptyList())
     val byId = categories.associateBy { it.id }
+
+    // Download rates while likely online, so adding expenses later works offline.
+    val rates = rates()
+    LaunchedEffect(trip?.homeCurrency) { trip?.homeCurrency?.let { rates.refresh(it) } }
 
     Scaffold(
         topBar = {
