@@ -1,0 +1,62 @@
+package opsjp.roamfund.data.db
+
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.math.BigDecimal
+import java.time.LocalDate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class RoamfundDbTest {
+    private lateinit var db: RoamfundDb
+
+    @Before fun open() {
+        db = RoamfundDb.build(ApplicationProvider.getApplicationContext(), name = null)
+    }
+
+    @After fun close() = db.close()
+
+    private suspend fun newTrip() = db.trips().upsert(
+        Trip(name = "Japan", homeCurrency = "INR", budgetMinor = 10_000_000, startDate = LocalDate.of(2027, 4, 1), endDate = LocalDate.of(2027, 4, 14)),
+    )
+
+    private fun expense(tripId: Long, categoryId: Long?) = Expense(
+        tripId = tripId, amountMinor = 1500, currency = "JPY", rateToHome = BigDecimal("0.5612"),
+        homeAmountMinor = 84180, date = LocalDate.of(2027, 4, 2), categoryId = categoryId,
+    )
+
+    @Test fun seedsDefaultCategories() = runBlocking {
+        val names = db.categories().observeAll().first().map { it.name }
+        assertEquals("Food", names.first())
+        assertEquals(9, names.size)
+    }
+
+    @Test fun expenseRoundTripsDatesAndExactRate() = runBlocking {
+        val tripId = newTrip()
+        val id = db.expenses().upsert(expense(tripId, categoryId = 1))
+        val saved = db.expenses().get(id)!!
+        assertEquals(LocalDate.of(2027, 4, 2), saved.date)
+        assertEquals(BigDecimal("0.5612"), saved.rateToHome)
+        assertEquals(84180L, saved.homeAmountMinor)
+    }
+
+    @Test fun deletingTripDeletesItsExpenses() = runBlocking {
+        val tripId = newTrip()
+        val id = db.expenses().upsert(expense(tripId, categoryId = 1))
+        db.trips().delete(db.trips().observe(tripId).first()!!)
+        assertNull(db.expenses().get(id))
+    }
+
+    @Test fun tripsNewestFirst() = runBlocking {
+        newTrip()
+        db.trips().upsert(Trip(name = "Goa", homeCurrency = "INR", budgetMinor = null, startDate = LocalDate.of(2027, 6, 1), endDate = null))
+        assertEquals(listOf("Goa", "Japan"), db.trips().observeAll().first().map { it.name })
+    }
+}

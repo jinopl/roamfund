@@ -1,0 +1,84 @@
+package opsjp.roamfund.data.db
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.ForeignKey.Companion.CASCADE
+import androidx.room.ForeignKey.Companion.SET_NULL
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import java.math.BigDecimal
+import java.time.LocalDate
+
+// Amounts are Longs in minor units (see money/Money.kt).
+
+@Entity(tableName = "trips")
+data class Trip(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val homeCurrency: String,
+    val budgetMinor: Long?,
+    val startDate: LocalDate,
+    val endDate: LocalDate?,
+)
+
+@Entity(tableName = "categories")
+data class Category(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val emoji: String,
+)
+
+@Entity(
+    tableName = "travellers",
+    foreignKeys = [ForeignKey(Trip::class, ["id"], ["tripId"], onDelete = CASCADE)],
+    indices = [Index("tripId")],
+)
+data class Traveller(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val tripId: Long,
+    val name: String,
+)
+
+@Entity(
+    tableName = "expenses",
+    foreignKeys = [
+        ForeignKey(Trip::class, ["id"], ["tripId"], onDelete = CASCADE),
+        ForeignKey(Category::class, ["id"], ["categoryId"], onDelete = SET_NULL),
+        ForeignKey(Traveller::class, ["id"], ["paidById"], onDelete = SET_NULL),
+    ],
+    indices = [Index("tripId"), Index("categoryId"), Index("paidById")],
+)
+data class Expense(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val tripId: Long,
+    /** In [currency], as paid. */
+    val amountMinor: Long,
+    val currency: String,
+    /** What one unit of [currency] was worth in the trip's home currency when entered. */
+    val rateToHome: BigDecimal,
+    /** [amountMinor] converted with [rateToHome], stored so totals are exact sums. */
+    val homeAmountMinor: Long,
+    val date: LocalDate,
+    val categoryId: Long?,
+    val note: String = "",
+    val paymentMethod: String? = null,
+    val paidById: Long? = null,
+    /** File name inside the app's receipts folder. */
+    val receiptFile: String? = null,
+)
+
+/** How much of an expense each traveller owes, in home currency minor units. */
+@Entity(
+    tableName = "expense_shares",
+    primaryKeys = ["expenseId", "travellerId"],
+    foreignKeys = [
+        ForeignKey(Expense::class, ["id"], ["expenseId"], onDelete = CASCADE),
+        ForeignKey(Traveller::class, ["id"], ["travellerId"], onDelete = CASCADE),
+    ],
+    indices = [Index("travellerId")],
+)
+data class ExpenseShare(
+    val expenseId: Long,
+    val travellerId: Long,
+    val shareMinor: Long,
+)
