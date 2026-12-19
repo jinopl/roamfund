@@ -16,6 +16,7 @@ class BudgetTest {
         assertEquals(700_000L, s.remaining)
         assertEquals(75_000L, s.dailyAverage)        // 3,000 over 4 days (1st–4th)
         assertEquals(100_000L, s.remainingPerDay)    // 7,000 over 7 days (4th–10th)
+        assertEquals(100_000L, s.dailyBudget)        // 10,000 over all 10 days
     }
 
     @Test fun beforeStartCountsPreBookedSpendAndSpreadsOverWholeTrip() {
@@ -53,6 +54,7 @@ class BudgetTest {
         val s = summarize(null, start, end, today = LocalDate.of(2027, 1, 2), spends = listOf(1000))
         assertNull(s.remaining)
         assertNull(s.remainingPerDay)
+        assertNull(s.dailyBudget)
         assertEquals(500L, s.dailyAverage)
     }
 
@@ -61,6 +63,7 @@ class BudgetTest {
         assertEquals(800_000L, s.remaining)
         assertEquals(10_000L, s.dailyAverage)        // 2,000 over 20 days
         assertNull(s.remainingPerDay)
+        assertNull(s.dailyBudget)
     }
 
     @Test fun averagesRoundHalfUp() {

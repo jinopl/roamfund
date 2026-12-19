@@ -98,4 +98,41 @@ class RoamfundDbTest {
             fresh.close()
         }
     }
+
+    @Test fun settleUpPaymentsAreNotSpendingOrDefaults() = runBlocking {
+        val tripId = newTrip()
+        db.expenses().upsert(expense(tripId, categoryId = 1).copy(paymentMethod = "UPI"))
+        db.expenses().upsert(expense(tripId, categoryId = null).copy(settlement = true))
+        assertEquals(1L, db.expenses().lastForTrip(tripId)!!.categoryId)
+        assertEquals(expense(tripId, categoryId = 1).homeAmountMinor, db.expenses().observeTotals().first().single().total)
+    }
+
+    @Test fun seedsDefaultPaymentMethods() = runBlocking {
+        assertEquals(listOf("Cash", "Card", "UPI"), db.paymentMethods().observeAll().first().map { it.name })
+    }
+
+    @Test fun renamingMethodRenamesItsExpenses() = runBlocking {
+        val tripId = newTrip()
+        val id = db.paymentMethods().insert(PaymentMethod(name = "CC SBI"))
+        val e = db.expenses().upsert(expense(tripId, categoryId = 1).copy(paymentMethod = "CC SBI"))
+        val other = db.expenses().upsert(expense(tripId, categoryId = 1).copy(paymentMethod = "Cash"))
+        db.paymentMethods().rename(PaymentMethod(id, "CC SBI"), "SBI credit")
+        assertEquals("SBI credit", db.expenses().get(e)!!.paymentMethod)
+        assertEquals("Cash", db.expenses().get(other)!!.paymentMethod)
+        assertEquals("SBI credit", db.paymentMethods().findNamed("sbi CREDIT"))
+    }
+
+    @Test fun format1BackupRebuildsPaymentMethods() = runBlocking {
+        val tripId = newTrip()
+        db.expenses().upsert(expense(tripId, categoryId = 1).copy(paymentMethod = "HDFC ACC"))
+        db.expenses().upsert(expense(tripId, categoryId = 1).copy(paymentMethod = "Cash"))
+        val old = db.backup().let { b ->
+            opsjp.roamfund.data.backup.BackupData(
+                format = 1, exportedAt = "x", categories = b.categories(), trips = b.trips(),
+                travellers = b.travellers(), expenses = b.expenses(), shares = b.shares(),
+            )
+        }
+        db.backup().replaceAll(old)
+        assertEquals(listOf("Cash", "Card", "UPI", "HDFC ACC"), db.paymentMethods().observeAll().first().map { it.name })
+    }
 }

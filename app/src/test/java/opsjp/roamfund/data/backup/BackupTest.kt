@@ -1,5 +1,6 @@
 package opsjp.roamfund.data.backup
 
+import opsjp.roamfund.data.db.PaymentMethod
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -41,6 +42,7 @@ class BackupTest {
             Expense(12, 8, 50000, "INR", BigDecimal.ONE, 50000, LocalDate.of(2027, 6, 1), null),
         ),
         shares = listOf(ExpenseShare(11, 3, 750), ExpenseShare(11, 4, 750)),
+        paymentMethods = listOf(PaymentMethod(1, "Cash"), PaymentMethod(2, "CC SBI")),
     )
 
     private fun zipOf(vararg entries: Pair<String, ByteArray>): ByteArray {
@@ -92,6 +94,12 @@ class BackupTest {
         val json = """{"format":99,"exportedAt":"x","categories":[],"trips":[],"travellers":[],"expenses":[],"shares":[]}"""
         val e = runCatching { readBackup(ByteArrayInputStream(zipOf("roamfund.json" to json.toByteArray())), staging) }.exceptionOrNull()
         assertTrue(e is IOException && e.message!!.contains("newer"))
+    }
+
+    @Test fun format1BackupReadsWithNoPaymentMethods() {
+        val json = """{"format":1,"exportedAt":"x","categories":[],"trips":[],"travellers":[],"expenses":[],"shares":[]}"""
+        val back = readBackup(ByteArrayInputStream(zipOf("roamfund.json" to json.toByteArray())), staging)
+        assertEquals(emptyList<PaymentMethod>(), back.paymentMethods)
     }
 
     @Test fun garbageJsonIsRejected() {

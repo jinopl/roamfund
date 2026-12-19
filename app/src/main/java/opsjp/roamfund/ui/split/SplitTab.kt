@@ -1,7 +1,11 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package opsjp.roamfund.ui.split
 
+import opsjp.roamfund.ui.common.ConfirmDialog
+import opsjp.roamfund.money.Transfer
+import opsjp.roamfund.data.db.Expense
+import java.time.LocalDate
+import java.math.BigDecimal
+import androidx.compose.foundation.layout.PaddingValues
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,20 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,7 +46,8 @@ import opsjp.roamfund.money.settle
 import opsjp.roamfund.money.splitTotals
 
 @Composable
-fun SplitScreen(tripId: Long, onBack: () -> Unit) {
+/** Travellers, balances and settle-up for one trip, shown as a tab of the trip screen. */
+fun SplitTab(tripId: Long, padding: PaddingValues) {
     val db = db()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -60,29 +58,68 @@ fun SplitScreen(tripId: Long, onBack: () -> Unit) {
 
     var newName by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<Traveller?>(null) }
+    var recording by remember { mutableStateOf<Transfer?>(null) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Travellers & balances") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
-        },
-    ) { padding ->
-        val home = trip?.homeCurrency ?: return@Scaffold
+    run {
+        val home = trip?.homeCurrency ?: return@run
         val names = travellers.associate { it.id to it.name }
         val sharesByExpense = shares.groupBy { it.expenseId }
         val split = expenses.mapNotNull { e ->
             val paidBy = e.paidById ?: return@mapNotNull null
             val s = sharesByExpense[e.id] ?: return@mapNotNull null
-            SplitExpense(paidBy, e.homeAmountMinor, s.associate { it.travellerId to it.shareMinor })
+            e to SplitExpense(paidBy, e.homeAmountMinor, s.associate { it.travellerId to it.shareMinor })
         }
-        val totals = splitTotals(split)
+        // Balances count settle-up payments; "paid" and "share" describe spending only.
+        val totals = splitTotals(split.map { it.second })
+        val spendTotals = splitTotals(split.filter { !it.first.settlement }.map { it.second })
 
         Column(
             Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (travellers.size >= 2) {
+                Text("Balances", style = MaterialTheme.typography.titleMedium)
+                travellers.forEach { t ->
+                    val tt = spendTotals[t.id]
+                    val balance = totals[t.id]?.balance ?: 0
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Paid ${formatMoney(tt?.paid ?: 0, home)} · share ${formatMoney(tt?.share ?: 0, home)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            (if (balance > 0) "+" else "") + formatMoney(balance, home),
+                            color = when {
+                                balance > 0 -> MaterialTheme.colorScheme.primary
+                                balance < 0 -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+                Text("Settle up", style = MaterialTheme.typography.titleMedium)
+                val transfers = settle(totals.mapValues { it.value.balance })
+                if (transfers.isEmpty()) Text("All settled", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                transfers.forEach { tr ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClickLabel = "Record payment") { recording = tr }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${names[tr.from]} pays ${names[tr.to]}")
+                            Text("Tap when paid", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(formatMoney(tr.amount, home), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                HorizontalDivider()
+            }
             Text("Travellers", style = MaterialTheme.typography.titleMedium)
             travellers.forEach { t ->
                 Text(t.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().clickable { editing = t }.padding(vertical = 8.dp))
@@ -108,45 +145,38 @@ fun SplitScreen(tripId: Long, onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                return@Column
-            }
-
-            HorizontalDivider()
-            Text("Balances", style = MaterialTheme.typography.titleMedium)
-            travellers.forEach { t ->
-                val tt = totals[t.id]
-                val balance = tt?.balance ?: 0
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Paid ${formatMoney(tt?.paid ?: 0, home)} · share ${formatMoney(tt?.share ?: 0, home)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        (if (balance > 0) "+" else "") + formatMoney(balance, home),
-                        color = when {
-                            balance > 0 -> MaterialTheme.colorScheme.primary
-                            balance < 0 -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-
-            HorizontalDivider()
-            Text("Settle up", style = MaterialTheme.typography.titleMedium)
-            val transfers = settle(totals.mapValues { it.value.balance })
-            if (transfers.isEmpty()) Text("All settled", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            transfers.forEach { tr ->
-                Row {
-                    Text("${names[tr.from]} pays ${names[tr.to]}", modifier = Modifier.weight(1f))
-                    Text(formatMoney(tr.amount, home), style = MaterialTheme.typography.titleSmall)
-                }
             }
         }
+    }
+
+    recording?.let { tr ->
+        val home = trip?.homeCurrency ?: return@let
+        val names = travellers.associate { it.id to it.name }
+        ConfirmDialog(
+            title = "Record payment?",
+            text = "${names[tr.from]} paid ${names[tr.to]} ${formatMoney(tr.amount, home)}. It shows in the expense list and doesn't count as spending.",
+            confirm = "Record",
+            onDismiss = { recording = null },
+            onConfirm = {
+                recording = null
+                scope.launch {
+                    db.expenses().save(
+                        Expense(
+                            tripId = tripId,
+                            amountMinor = tr.amount,
+                            currency = home,
+                            rateToHome = BigDecimal.ONE,
+                            homeAmountMinor = tr.amount,
+                            date = LocalDate.now(),
+                            categoryId = null,
+                            paidById = tr.from,
+                            settlement = true,
+                        ),
+                        mapOf(tr.to to tr.amount),
+                    )
+                }
+            },
+        )
     }
 
     editing?.let { t ->

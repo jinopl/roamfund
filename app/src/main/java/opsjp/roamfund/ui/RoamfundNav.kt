@@ -1,5 +1,17 @@
 package opsjp.roamfund.ui
 
+import opsjp.roamfund.ui.trips.currentTrip
+import opsjp.roamfund.ui.common.RemovedExpense
+import opsjp.roamfund.db
+import kotlinx.coroutines.flow.first
+import java.time.LocalDate
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import opsjp.roamfund.ui.payment.PaymentMethodsScreen
 import androidx.compose.runtime.Composable
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -7,8 +19,6 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
 import opsjp.roamfund.ui.expense.ExpenseEditScreen
-import opsjp.roamfund.ui.split.SplitScreen
-import opsjp.roamfund.ui.stats.StatsScreen
 import opsjp.roamfund.ui.trips.TripEditScreen
 import opsjp.roamfund.ui.trips.TripListScreen
 import opsjp.roamfund.ui.trips.TripScreen
@@ -17,15 +27,26 @@ import opsjp.roamfund.ui.trips.TripScreen
 @Serializable data class TripKey(val tripId: Long) : NavKey
 /** tripId null = new trip. */
 @Serializable data class TripEditKey(val tripId: Long?) : NavKey
-@Serializable data class SplitKey(val tripId: Long) : NavKey
-@Serializable data class StatsKey(val tripId: Long) : NavKey
-/** expenseId null = new expense. */
-@Serializable data class ExpenseEditKey(val tripId: Long, val expenseId: Long?) : NavKey
+@Serializable data object PaymentMethodsKey : NavKey
+/** expenseId null = new expense, copied from [copyOf] when given. */
+@Serializable data class ExpenseEditKey(val tripId: Long, val expenseId: Long?, val copyOf: Long? = null) : NavKey
 
 @Composable
 fun RoamfundNav() {
+    val db = db()
     val backStack = rememberNavBackStack(TripsKey)
     val back: () -> Unit = { backStack.removeLastOrNull() }
+    // The last deleted expense, until the trip screen has offered Undo for it.
+    var removed by remember { mutableStateOf<RemovedExpense?>(null) }
+
+    // On launch, open the trip under way (if any) on top of the trip list.
+    var routed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (routed) return@LaunchedEffect
+        currentTrip(db.trips().observeAll().first(), LocalDate.now())?.let { backStack.add(TripKey(it.id)) }
+        routed = true
+    }
+    if (!routed) return
 
     NavDisplay(
         backStack = backStack,
@@ -35,15 +56,20 @@ fun RoamfundNav() {
                 TripListScreen(
                     onOpen = { backStack.add(TripKey(it)) },
                     onNew = { backStack.add(TripEditKey(null)) },
+                    onPaymentMethods = { backStack.add(PaymentMethodsKey) },
                 )
             }
             entry<TripKey> { key ->
                 TripScreen(
                     tripId = key.tripId,
                     onBack = back,
+                    onSwitchTrip = { id ->
+                        back()
+                        backStack.add(TripKey(id))
+                    },
+                    removed = removed,
+                    onRemovedShown = { removed = null },
                     onEdit = { backStack.add(TripEditKey(key.tripId)) },
-                    onSplit = { backStack.add(SplitKey(key.tripId)) },
-                    onStats = { backStack.add(StatsKey(key.tripId)) },
                     onAddExpense = { backStack.add(ExpenseEditKey(key.tripId, null)) },
                     onOpenExpense = { backStack.add(ExpenseEditKey(key.tripId, it)) },
                 )
@@ -62,10 +88,22 @@ fun RoamfundNav() {
                     },
                 )
             }
-            entry<SplitKey> { key -> SplitScreen(tripId = key.tripId, onBack = back) }
-            entry<StatsKey> { key -> StatsScreen(tripId = key.tripId, onBack = back) }
+            entry<PaymentMethodsKey> { PaymentMethodsScreen(onBack = back) }
             entry<ExpenseEditKey> { key ->
-                ExpenseEditScreen(tripId = key.tripId, expenseId = key.expenseId, onDone = back)
+                ExpenseEditScreen(
+                    tripId = key.tripId,
+                    expenseId = key.expenseId,
+                    copyOf = key.copyOf,
+                    onDone = back,
+                    onDuplicate = { id ->
+                        back()
+                        backStack.add(ExpenseEditKey(key.tripId, null, copyOf = id))
+                    },
+                    onDeleted = {
+                        removed = it
+                        back()
+                    },
+                )
             }
         },
     )

@@ -1,5 +1,6 @@
 package opsjp.roamfund.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.ForeignKey.Companion.CASCADE
@@ -30,6 +31,14 @@ data class Category(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val emoji: String,
+)
+
+/** A way of paying the user can pick on an expense. Expenses store the name itself, not this id. */
+@Entity(tableName = "payment_methods", indices = [Index(value = ["name"], unique = true)])
+@Serializable
+data class PaymentMethod(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
 )
 
 @Entity(
@@ -71,6 +80,8 @@ data class Expense(
     val paidById: Long? = null,
     /** File name inside the app's receipts folder. */
     val receiptFile: String? = null,
+    /** A payment between travellers to settle up: moves balances, isn't spending. */
+    @ColumnInfo(defaultValue = "0") val settlement: Boolean = false,
 )
 
 /**

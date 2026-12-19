@@ -2,6 +2,20 @@
 
 package opsjp.roamfund.ui.expense
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Surface
+import opsjp.roamfund.ui.icons.ContentCopy
+import opsjp.roamfund.ui.common.removeExpense
+import opsjp.roamfund.ui.common.RemovedExpense
+import opsjp.roamfund.ui.common.categoryColor
+import opsjp.roamfund.ui.common.Choice
+import opsjp.roamfund.ui.common.CategoryIcon
+import opsjp.roamfund.ui.payment.addMethod
+import opsjp.roamfund.ui.payment.MethodNameDialog
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.AssistChip
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
@@ -29,7 +43,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,14 +91,23 @@ import opsjp.roamfund.money.convert
 import opsjp.roamfund.money.formatMoney
 import opsjp.roamfund.money.parseMinor
 import opsjp.roamfund.money.toPlain
-import opsjp.roamfund.ui.common.ConfirmDialog
 import opsjp.roamfund.ui.common.CurrencyField
 import opsjp.roamfund.ui.common.DateField
 
-private val PAYMENT_METHODS = listOf("Cash", "Card", "UPI")
 
+/**
+ * [expenseId] edits that expense; otherwise a new one, copied from [copyOf] (dated today, no photo) when given,
+ * else prefilled with the trip's last-used currency, category, payment method and payer.
+ */
 @Composable
-fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
+fun ExpenseEditScreen(
+    tripId: Long,
+    expenseId: Long?,
+    copyOf: Long?,
+    onDone: () -> Unit,
+    onDuplicate: (Long) -> Unit,
+    onDeleted: (RemovedExpense) -> Unit,
+) {
     val db = db()
     val rates = rates()
     val context = LocalContext.current
@@ -93,13 +115,15 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
     val trip by remember(tripId) { db.trips().observe(tripId) }.collectAsState(initial = null)
     val categories by remember { db.categories().observeAll() }.collectAsState(initial = emptyList())
     val travellers by remember(tripId) { db.trips().observeTravellers(tripId) }.collectAsState(initial = emptyList())
+    val methods by remember { db.paymentMethods().observeAll() }.collectAsState(initial = emptyList())
+    var addingMethod by rememberSaveable { mutableStateOf(false) }
 
     var loaded by rememberSaveable { mutableStateOf(false) }
     var amountText by rememberSaveable { mutableStateOf("") }
     var currency by rememberSaveable { mutableStateOf("") }
     var rateText by rememberSaveable { mutableStateOf("") }
     // Once the user types a rate (or the expense already has one), fresh market rates no longer overwrite it.
-    var rateLocked by rememberSaveable { mutableStateOf(expenseId != null) }
+    var rateLocked by rememberSaveable { mutableStateOf(expenseId != null || copyOf != null) }
     var table by remember { mutableStateOf<RateTable?>(null) }
     var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
@@ -107,7 +131,6 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
     var payment by rememberSaveable { mutableStateOf<String?>(null) }
     var receipt by rememberSaveable { mutableStateOf<String?>(null) }
     var originalReceipt by rememberSaveable { mutableStateOf<String?>(null) }
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var showReceipt by rememberSaveable { mutableStateOf(false) }
     var paidBy by rememberSaveable { mutableStateOf<Long?>(null) }
     var splitMode by rememberSaveable { mutableStateOf(SplitMode.Equal) }
@@ -117,17 +140,19 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
     LaunchedEffect(expenseId) {
         if (loaded) return@LaunchedEffect
         val home = db.trips().observe(tripId).first()?.homeCurrency ?: return@LaunchedEffect
-        val e = expenseId?.let { db.expenses().get(it) }
+        val e = (expenseId ?: copyOf)?.let { db.expenses().get(it) }
         if (e != null) {
             amountText = toPlain(e.amountMinor, e.currency)
             currency = e.currency
             rateText = e.rateToHome.toPlainString()
             categoryId = e.categoryId
-            day = e.date.toEpochDay()
             note = e.note
             payment = e.paymentMethod
-            receipt = e.receiptFile
-            originalReceipt = e.receiptFile
+            if (expenseId != null) {
+                day = e.date.toEpochDay()
+                receipt = e.receiptFile
+                originalReceipt = e.receiptFile
+            }
             val shares = db.expenses().shares(e.id)
             paidBy = e.paidById.takeIf { shares.isNotEmpty() }
             equalIds = shares.map { it.travellerId }
@@ -136,11 +161,14 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
                 amountTexts = shares.associate { it.travellerId to toPlain(it.shareMinor, e.currency) }
             }
         } else {
-            currency = db.expenses().lastCurrency(tripId) ?: home
-            // Group trip: default to the first traveller paying, split equally between everyone.
+            val last = db.expenses().lastForTrip(tripId)
+            currency = last?.currency ?: home
+            categoryId = last?.categoryId
+            payment = last?.paymentMethod
+            // Group trip: the last payer (else the first traveller) pays, split equally between everyone.
             val people = db.trips().travellers(tripId)
             if (people.size >= 2) {
-                paidBy = people.first().id
+                paidBy = last?.paidById?.takeIf { id -> people.any { it.id == id } } ?: people.first().id
                 equalIds = people.map { it.id }
             }
         }
@@ -187,7 +215,37 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
     val rate = if (foreign) rateText.trim().toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO } else BigDecimal.ONE
     val homeAmount = if (amount != null && rate != null) convert(amount, currency, rate, home) else null
     val shares = sharesFor(travellers, currency, amount, paidBy, splitMode, equalIds, amountTexts)
-    val canSave = amount != null && amount != 0L && homeAmount != null && categoryId != null && shares != null
+    // What still stops Save, said in the Save bar.
+    val missing = when {
+        amount == null || amount == 0L -> "Enter an amount"
+        homeAmount == null -> "Enter the exchange rate"
+        categoryId == null -> "Pick a category"
+        shares == null -> "Split doesn't add up to the amount"
+        else -> null
+    }
+    val save: () -> Unit = {
+        scope.launch {
+            db.expenses().save(
+                Expense(
+                    id = expenseId ?: 0,
+                    tripId = tripId,
+                    amountMinor = amount!!,
+                    currency = currency,
+                    rateToHome = rate!!,
+                    homeAmountMinor = homeAmount!!,
+                    date = LocalDate.ofEpochDay(day),
+                    categoryId = categoryId,
+                    note = note.trim(),
+                    paymentMethod = payment,
+                    receiptFile = receipt,
+                    paidById = paidBy.takeIf { shares!!.isNotEmpty() },
+                ),
+                shares!!,
+            )
+            if (originalReceipt != receipt) deleteReceipt(context, originalReceipt)
+            onDone()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -195,13 +253,25 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
                 title = { Text(if (expenseId == null) "New expense" else "Edit expense") },
                 navigationIcon = { IconButton(onClick = cancel) { Icon(Icons.Default.Close, "Cancel") } },
                 actions = {
-                    if (expenseId != null) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete expense") }
+                    if (expenseId != null) {
+                        IconButton(onClick = {
+                            if (receipt != originalReceipt) deleteReceipt(context, receipt)
+                            onDuplicate(expenseId)
+                        }) { Icon(Icons.Default.ContentCopy, "Duplicate expense") }
+                        IconButton(onClick = {
+                            scope.launch {
+                                if (receipt != originalReceipt) deleteReceipt(context, receipt)
+                                db.expenses().get(expenseId)?.let { onDeleted(removeExpense(db, it)) }
+                            }
+                        }) { Icon(Icons.Default.Delete, "Delete expense") }
+                    }
                 },
             )
         },
+        bottomBar = { SaveBar(missing, onSave = save) },
     ) { padding ->
         Column(
-            Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -246,10 +316,12 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
             Text("Category", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 categories.forEach { c ->
-                    FilterChip(
+                    Choice(
                         selected = categoryId == c.id,
                         onClick = { categoryId = c.id },
-                        label = { Text("${c.emoji} ${c.name}") },
+                        label = c.name,
+                        icon = { CategoryIcon(c) },
+                        tint = categoryColor(c),
                     )
                 }
             }
@@ -266,9 +338,15 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
 
             Text("Paid with", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PAYMENT_METHODS.forEach { m ->
-                    FilterChip(selected = payment == m, onClick = { payment = if (payment == m) null else m }, label = { Text(m) })
+                // A removed method still shows on expenses that used it.
+                (methods.map { it.name } + listOfNotNull(payment)).distinct().forEach { m ->
+                    Choice(selected = payment == m, onClick = { payment = if (payment == m) null else m }, label = m)
                 }
+                AssistChip(
+                    onClick = { addingMethod = true },
+                    label = { Text("Add") },
+                    leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, Modifier.size(AssistChipDefaults.IconSize)) },
+                )
             }
 
             if (travellers.size >= 2) {
@@ -302,34 +380,6 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
                     pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }) { Text("Choose photo") }
             }
-
-            Button(
-                enabled = canSave,
-                onClick = {
-                    scope.launch {
-                        db.expenses().save(
-                            Expense(
-                                id = expenseId ?: 0,
-                                tripId = tripId,
-                                amountMinor = amount!!,
-                                currency = currency,
-                                rateToHome = rate!!,
-                                homeAmountMinor = homeAmount!!,
-                                date = LocalDate.ofEpochDay(day),
-                                categoryId = categoryId,
-                                note = note.trim(),
-                                paymentMethod = payment,
-                                receiptFile = receipt,
-                                paidById = paidBy.takeIf { shares!!.isNotEmpty() },
-                            ),
-                            shares!!,
-                        )
-                        if (originalReceipt != receipt) deleteReceipt(context, originalReceipt)
-                        onDone()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Save") }
         }
     }
 
@@ -339,21 +389,10 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
         }
     }
 
-    if (confirmDelete && expenseId != null) {
-        ConfirmDialog(
-            title = "Delete expense?",
-            text = "This can't be undone.",
-            confirm = "Delete",
-            onDismiss = { confirmDelete = false },
-            onConfirm = {
-                scope.launch {
-                    db.expenses().get(expenseId)?.let { db.expenses().delete(it) }
-                    deleteReceipt(context, originalReceipt)
-                    if (receipt != originalReceipt) deleteReceipt(context, receipt)
-                    onDone()
-                }
-            },
-        )
+    if (addingMethod) {
+        MethodNameDialog(title = "New payment method", initial = "", onDismiss = { addingMethod = false }, onSave = { name ->
+            addMethod(db, name).also { if (it == null) { payment = name; addingMethod = false } }
+        })
     }
 }
 
@@ -374,3 +413,19 @@ private fun ReceiptImage(name: String, modifier: Modifier, scale: ContentScale =
 /** Market rate when known, else the last rate used for this currency on the trip, else empty. */
 private suspend fun suggestedRate(currency: String, table: RateTable?, tripId: Long, db: RoamfundDb): String =
     (table?.toBase(currency) ?: db.expenses().lastRate(tripId, currency))?.toPlainString() ?: ""
+
+/** Save stays in reach above the keyboard; while it can't be used, it says why. */
+@Composable
+private fun SaveBar(missing: String?, onSave: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            missing?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(enabled = missing == null, onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+        }
+    }
+}

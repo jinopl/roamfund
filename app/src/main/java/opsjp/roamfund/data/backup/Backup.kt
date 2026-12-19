@@ -1,5 +1,6 @@
 package opsjp.roamfund.data.backup
 
+import opsjp.roamfund.data.db.PaymentMethod
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -17,7 +18,11 @@ import opsjp.roamfund.data.db.Trip
 
 // A backup is a zip: roamfund.json (every table) plus receipts/<file>.jpg.
 
-const val BACKUP_FORMAT = 1
+// 2: adds paymentMethods. 3: adds Expense.settlement.
+const val BACKUP_FORMAT = 3
+/** A backup or restore failure whose message is written for the user. */
+class BackupProblem(message: String, cause: Throwable? = null) : IOException(message, cause)
+
 private const val DATA_ENTRY = "roamfund.json"
 private const val RECEIPTS_PREFIX = "receipts/"
 
@@ -30,6 +35,7 @@ data class BackupData(
     val travellers: List<Traveller>,
     val expenses: List<Expense>,
     val shares: List<ExpenseShare>,
+    val paymentMethods: List<PaymentMethod> = emptyList(),
 )
 
 private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
@@ -73,15 +79,15 @@ fun readBackup(input: InputStream, stagingDir: File): BackupData {
             }
         }
     }
-    return data ?: throw IOException("not a Roamfund backup")
+    return data ?: throw BackupProblem("That file isn't a Roamfund backup. Pick the .zip saved with Back up to file.")
 }
 
 private fun decode(text: String): BackupData {
     val data = try {
         json.decodeFromString(BackupData.serializer(), text)
     } catch (e: IllegalArgumentException) {
-        throw IOException("unreadable backup", e)
+        throw BackupProblem("That backup file is damaged and can't be read.", e)
     }
-    if (data.format > BACKUP_FORMAT) throw IOException("backup is from a newer Roamfund (format ${data.format})")
+    if (data.format > BACKUP_FORMAT) throw BackupProblem("This backup is from a newer Roamfund. Update the app, then restore again.")
     return data
 }

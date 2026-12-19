@@ -1,7 +1,7 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package opsjp.roamfund.ui.stats
 
+import opsjp.roamfund.ui.common.CategoryIcon
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -16,17 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,34 +39,30 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit.DAYS
 import opsjp.roamfund.db
 import opsjp.roamfund.money.dailyTotals
 import opsjp.roamfund.money.formatMoney
+import opsjp.roamfund.money.summarize
 import opsjp.roamfund.money.totalsBy
 import opsjp.roamfund.ui.common.dayFormat
 
-// Chart marks use a teal checked for chroma and contrast against each surface (dataviz validator).
-private val MarkLight = Color(0xFF00948F)
-private val MarkDark = Color(0xFF1FB5AE)
+// Chart marks use a lime checked for chroma, lightness and contrast against each surface (dataviz validator).
+private val MarkLight = Color(0xFF5E8C00)
+private val MarkDark = Color(0xFF7FAE22)
 
 @Composable
-fun StatsScreen(tripId: Long, onBack: () -> Unit) {
+/** Spend per day, by category and by payment method; a tab of the trip screen. */
+fun StatsTab(tripId: Long, padding: PaddingValues) {
     val db = db()
     val trip by remember(tripId) { db.trips().observe(tripId) }.collectAsState(initial = null)
-    val expenses by remember(tripId) { db.expenses().observeForTrip(tripId) }.collectAsState(initial = emptyList())
+    val all by remember(tripId) { db.expenses().observeForTrip(tripId) }.collectAsState(initial = emptyList())
+    // Settle-up payments between travellers aren't spending.
+    val expenses = all.filter { !it.settlement }
     val categories by remember { db.categories().observeAll() }.collectAsState(initial = emptyList())
     val mark = if (isSystemInDarkTheme()) MarkDark else MarkLight
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Stats") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
-        },
-    ) { padding ->
-        val t = trip ?: return@Scaffold
+    run {
+        val t = trip ?: return@run
         val home = t.homeCurrency
         val byId = categories.associateBy { it.id }
         Column(
@@ -84,18 +74,26 @@ fun StatsScreen(tripId: Long, onBack: () -> Unit) {
                 return@Column
             }
             Text("Spent per day", style = MaterialTheme.typography.titleMedium)
-            val days = dailyTotals(expenses.map { it.date to it.homeAmountMinor }, t.startDate, t.endDate, LocalDate.now())
-            val dailyBudget = if (t.budgetMinor != null && t.endDate != null) {
-                t.budgetMinor / (DAYS.between(t.startDate, t.endDate) + 1).coerceAtLeast(1)
+            // Bookings paid before the trip would dwarf the daily columns, so they get one line of their own.
+            val (before, during) = expenses.partition { it.date < t.startDate }
+            val days = dailyTotals(during.map { it.date to it.homeAmountMinor }, t.startDate, t.endDate, LocalDate.now())
+            val dailyBudget = summarize(t.budgetMinor, t.startDate, t.endDate, LocalDate.now(), emptyList()).dailyBudget
+            if (during.isEmpty()) {
+                Text("Nothing spent during the trip yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                null
+                DailyChart(days, dailyBudget, home, mark)
             }
-            DailyChart(days, dailyBudget, home, mark)
+            if (before.isNotEmpty()) {
+                Row {
+                    Text("Booked before the trip", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text(formatMoney(before.sumOf { it.homeAmountMinor }, home), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
 
             HorizontalDivider()
             Text("By category", style = MaterialTheme.typography.titleMedium)
             val byCategory = totalsBy(expenses.map { it.categoryId to it.homeAmountMinor })
-            BarList(byCategory.map { (id, v) -> (byId[id]?.let { "${it.emoji} ${it.name}" } ?: "Uncategorised") to v }, home, mark)
+            BarList(byCategory.map { (id, v) -> (byId[id]?.name ?: "Uncategorised") to v }, home, mark) { i -> CategoryIcon(byId[byCategory[i].first]) }
 
             HorizontalDivider()
             Text("By payment method", style = MaterialTheme.typography.titleMedium)
@@ -106,13 +104,14 @@ fun StatsScreen(tripId: Long, onBack: () -> Unit) {
 
 /** One row per item: label, amount and share of the total, with a bar scaled to the largest item. */
 @Composable
-private fun BarList(rows: List<Pair<String, Long>>, currency: String, mark: Color) {
+private fun BarList(rows: List<Pair<String, Long>>, currency: String, mark: Color, lead: (@Composable (Int) -> Unit)? = null) {
     val total = rows.sumOf { it.second }.takeIf { it > 0 } ?: 1
     val max = rows.maxOf { it.second }.coerceAtLeast(1)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        rows.forEach { (label, value) ->
+        rows.forEachIndexed { i, (label, value) ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    lead?.invoke(i)
                     Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Text(
                         "${formatMoney(value, currency)} · ${(value * 100 / total).coerceAtLeast(0)}%",

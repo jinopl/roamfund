@@ -2,13 +2,13 @@
 
 package opsjp.roamfund.ui.expense
 
+import opsjp.roamfund.ui.common.Choice
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -44,7 +44,7 @@ fun SplitSection(
         Text("Paid by", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             travellers.forEach { t ->
-                FilterChip(selected = paidBy == t.id, onClick = { onPaidBy(if (paidBy == t.id) null else t.id) }, label = { Text(t.name) })
+                Choice(selected = paidBy == t.id, onClick = { onPaidBy(if (paidBy == t.id) null else t.id) }, label = t.name)
             }
         }
         if (paidBy == null) {
@@ -54,8 +54,8 @@ fun SplitSection(
 
         Text("Split", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = mode == SplitMode.Equal, onClick = { onMode(SplitMode.Equal) }, label = { Text("Equally") })
-            FilterChip(selected = mode == SplitMode.Amounts, onClick = { onMode(SplitMode.Amounts) }, label = { Text("By amount") })
+            Choice(selected = mode == SplitMode.Equal, onClick = { onMode(SplitMode.Equal) }, label = "Equally")
+            Choice(selected = mode == SplitMode.Amounts, onClick = { onMode(SplitMode.Amounts) }, label = "By amount")
         }
         val total = amount?.let(::abs)
         when (mode) {
@@ -63,7 +63,7 @@ fun SplitSection(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     travellers.forEach { t ->
                         val on = t.id in equalIds
-                        FilterChip(selected = on, onClick = { onEqualIds(if (on) equalIds - t.id else equalIds + t.id) }, label = { Text(t.name) })
+                        Choice(selected = on, onClick = { onEqualIds(if (on) equalIds - t.id else equalIds + t.id) }, label = t.name)
                     }
                 }
                 val n = travellers.count { it.id in equalIds }

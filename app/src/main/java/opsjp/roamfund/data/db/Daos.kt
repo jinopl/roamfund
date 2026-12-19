@@ -49,7 +49,7 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE id = :id")
     suspend fun get(id: Long): Expense?
 
-    @Query("SELECT tripId, SUM(homeAmountMinor) AS total FROM expenses GROUP BY tripId")
+    @Query("SELECT tripId, SUM(homeAmountMinor) AS total FROM expenses WHERE settlement = 0 GROUP BY tripId")
     fun observeTotals(): Flow<List<TripTotal>>
 
     @Query("SELECT COUNT(*) FROM expenses WHERE tripId = :tripId")
@@ -58,9 +58,9 @@ interface ExpenseDao {
     @Query("SELECT receiptFile FROM expenses WHERE tripId = :tripId AND receiptFile IS NOT NULL")
     suspend fun receiptsForTrip(tripId: Long): List<String>
 
-    /** Currency of the most recently added expense, to prefill the next one. */
-    @Query("SELECT currency FROM expenses WHERE tripId = :tripId ORDER BY id DESC LIMIT 1")
-    suspend fun lastCurrency(tripId: Long): String?
+    /** The most recently added expense (not a settle-up payment), to prefill the next one. */
+    @Query("SELECT * FROM expenses WHERE tripId = :tripId AND settlement = 0 ORDER BY id DESC LIMIT 1")
+    suspend fun lastForTrip(tripId: Long): Expense?
 
     @Query("SELECT rateToHome FROM expenses WHERE tripId = :tripId AND currency = :currency ORDER BY date DESC, id DESC LIMIT 1")
     suspend fun lastRate(tripId: Long, currency: String): BigDecimal?
@@ -100,16 +100,19 @@ interface BackupDao {
     @Query("SELECT * FROM travellers ORDER BY id") suspend fun travellers(): List<Traveller>
     @Query("SELECT * FROM expenses ORDER BY id") suspend fun expenses(): List<Expense>
     @Query("SELECT * FROM expense_shares ORDER BY expenseId, travellerId") suspend fun shares(): List<ExpenseShare>
+    @Query("SELECT * FROM payment_methods ORDER BY id") suspend fun paymentMethods(): List<PaymentMethod>
 
     // Deleting trips cascades to their travellers, expenses and shares.
     @Query("DELETE FROM trips") suspend fun clearTrips()
     @Query("DELETE FROM categories") suspend fun clearCategories()
+    @Query("DELETE FROM payment_methods") suspend fun clearPaymentMethods()
 
     @Insert suspend fun insertCategories(items: List<Category>)
     @Insert suspend fun insertTrips(items: List<Trip>)
     @Insert suspend fun insertTravellers(items: List<Traveller>)
     @Insert suspend fun insertExpenses(items: List<Expense>)
     @Insert suspend fun insertShares(items: List<ExpenseShare>)
+    @Insert suspend fun insertPaymentMethods(items: List<PaymentMethod>)
 
     /** Replaces everything with a backup's contents, keeping its ids. All or nothing. */
     @Transaction
@@ -121,6 +124,35 @@ interface BackupDao {
         insertTravellers(data.travellers)
         insertExpenses(data.expenses)
         insertShares(data.shares)
+        clearPaymentMethods()
+        // Format 1 backups have no list: rebuild it the way the version 2 migration does.
+        val methods = data.paymentMethods.ifEmpty {
+            (DEFAULT_PAYMENT_METHODS + data.expenses.mapNotNull { it.paymentMethod }).distinct().map { PaymentMethod(name = it) }
+        }
+        insertPaymentMethods(methods)
+    }
+}
+
+@Dao
+interface PaymentMethodDao {
+    @Query("SELECT * FROM payment_methods ORDER BY id")
+    fun observeAll(): Flow<List<PaymentMethod>>
+
+    /** The stored spelling of [name], matched ignoring case. */
+    @Query("SELECT name FROM payment_methods WHERE name = :name COLLATE NOCASE AND id != :exceptId LIMIT 1")
+    suspend fun findNamed(name: String, exceptId: Long = 0): String?
+
+    @Insert suspend fun insert(method: PaymentMethod): Long
+    @Delete suspend fun delete(method: PaymentMethod)
+
+    @Query("UPDATE payment_methods SET name = :name WHERE id = :id") suspend fun setName(id: Long, name: String)
+    @Query("UPDATE expenses SET paymentMethod = :new WHERE paymentMethod = :old") suspend fun renameOnExpenses(old: String, new: String)
+
+    /** Renames the method and every expense paid with it. */
+    @Transaction
+    suspend fun rename(method: PaymentMethod, name: String) {
+        setName(method.id, name)
+        renameOnExpenses(method.name, name)
     }
 }
 

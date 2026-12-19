@@ -14,6 +14,8 @@ data class BudgetSummary(
     val dailyAverage: Long?,
     /** Remaining divided by trip days left, today included. Null without a budget or end date, or once the trip is over. */
     val remainingPerDay: Long?,
+    /** Budget divided by all trip days. Null without a budget or end date. */
+    val dailyBudget: Long?,
 )
 
 /**
@@ -43,6 +45,7 @@ fun summarize(
         remaining = remaining,
         dailyAverage = if (daysSoFar > 0) divideRounded(spent, daysSoFar) else null,
         remainingPerDay = if (remaining != null && daysLeft != null && daysLeft > 0) divideRounded(remaining, daysLeft) else null,
+        dailyBudget = if (budget != null && end != null && end >= start) divideRounded(budget, DAYS.between(start, end) + 1) else null,
     )
 }
 
