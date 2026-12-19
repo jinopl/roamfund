@@ -59,4 +59,20 @@ class RoamfundDbTest {
         db.trips().upsert(Trip(name = "Goa", homeCurrency = "INR", budgetMinor = null, startDate = LocalDate.of(2027, 6, 1), endDate = null))
         assertEquals(listOf("Goa", "Japan"), db.trips().observeAll().first().map { it.name })
     }
+
+    @Test fun saveReplacesSharesAndBlocksNothingElse() = runBlocking {
+        val tripId = newTrip()
+        val ann = db.trips().upsertTraveller(Traveller(tripId = tripId, name = "Ann"))
+        val bob = db.trips().upsertTraveller(Traveller(tripId = tripId, name = "Bob"))
+        val id = db.expenses().save(expense(tripId, 1).copy(paidById = ann), mapOf(ann to 750L, bob to 750L))
+        assertEquals(2, db.expenses().shares(id).size)
+
+        // Editing keeps the same id and replaces the shares.
+        val again = db.expenses().save(db.expenses().get(id)!!, mapOf(bob to 1500L))
+        assertEquals(id, again)
+        assertEquals(listOf(ExpenseShare(id, bob, 1500)), db.expenses().shares(id))
+        assertEquals(1, db.trips().travellerUses(bob))
+        assertEquals(1, db.trips().travellerUses(ann)) // still the payer
+        assertEquals(listOf(ExpenseShare(id, bob, 1500)), db.expenses().observeSharesForTrip(tripId).first())
+    }
 }

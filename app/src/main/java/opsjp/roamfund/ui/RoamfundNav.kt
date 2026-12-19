@@ -7,6 +7,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
 import opsjp.roamfund.ui.expense.ExpenseEditScreen
+import opsjp.roamfund.ui.split.SplitScreen
 import opsjp.roamfund.ui.trips.TripEditScreen
 import opsjp.roamfund.ui.trips.TripListScreen
 import opsjp.roamfund.ui.trips.TripScreen
@@ -15,6 +16,7 @@ import opsjp.roamfund.ui.trips.TripScreen
 @Serializable data class TripKey(val tripId: Long) : NavKey
 /** tripId null = new trip. */
 @Serializable data class TripEditKey(val tripId: Long?) : NavKey
+@Serializable data class SplitKey(val tripId: Long) : NavKey
 /** expenseId null = new expense. */
 @Serializable data class ExpenseEditKey(val tripId: Long, val expenseId: Long?) : NavKey
 
@@ -38,6 +40,7 @@ fun RoamfundNav() {
                     tripId = key.tripId,
                     onBack = back,
                     onEdit = { backStack.add(TripEditKey(key.tripId)) },
+                    onSplit = { backStack.add(SplitKey(key.tripId)) },
                     onAddExpense = { backStack.add(ExpenseEditKey(key.tripId, null)) },
                     onOpenExpense = { backStack.add(ExpenseEditKey(key.tripId, it)) },
                 )
@@ -56,6 +59,7 @@ fun RoamfundNav() {
                     },
                 )
             }
+            entry<SplitKey> { key -> SplitScreen(tripId = key.tripId, onBack = back) }
             entry<ExpenseEditKey> { key ->
                 ExpenseEditScreen(tripId = key.tripId, expenseId = key.expenseId, onDone = back)
             }

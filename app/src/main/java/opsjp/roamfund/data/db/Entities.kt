@@ -67,7 +67,10 @@ data class Expense(
     val receiptFile: String? = null,
 )
 
-/** How much of an expense each traveller owes, in home currency minor units. */
+/**
+ * One traveller's part of an expense, as a weight: normally their amount in the expense's own currency
+ * (equal splits store equal amounts). Home-currency shares are worked out from these with money/Split.kt.
+ */
 @Entity(
     tableName = "expense_shares",
     primaryKeys = ["expenseId", "travellerId"],

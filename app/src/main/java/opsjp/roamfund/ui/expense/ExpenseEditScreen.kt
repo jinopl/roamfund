@@ -91,6 +91,7 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val trip by remember(tripId) { db.trips().observe(tripId) }.collectAsState(initial = null)
     val categories by remember { db.categories().observeAll() }.collectAsState(initial = emptyList())
+    val travellers by remember(tripId) { db.trips().observeTravellers(tripId) }.collectAsState(initial = emptyList())
 
     var loaded by rememberSaveable { mutableStateOf(false) }
     var amountText by rememberSaveable { mutableStateOf("") }
@@ -107,6 +108,10 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
     var originalReceipt by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var showReceipt by rememberSaveable { mutableStateOf(false) }
+    var paidBy by rememberSaveable { mutableStateOf<Long?>(null) }
+    var splitMode by rememberSaveable { mutableStateOf(SplitMode.Equal) }
+    var equalIds by rememberSaveable { mutableStateOf(listOf<Long>()) }
+    var amountTexts by rememberSaveable { mutableStateOf(mapOf<Long, String>()) }
 
     LaunchedEffect(expenseId) {
         if (loaded) return@LaunchedEffect
@@ -122,8 +127,21 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
             payment = e.paymentMethod
             receipt = e.receiptFile
             originalReceipt = e.receiptFile
+            val shares = db.expenses().shares(e.id)
+            paidBy = e.paidById.takeIf { shares.isNotEmpty() }
+            equalIds = shares.map { it.travellerId }
+            if (shares.isNotEmpty() && shares.maxOf { it.shareMinor } - shares.minOf { it.shareMinor } > 1) {
+                splitMode = SplitMode.Amounts
+                amountTexts = shares.associate { it.travellerId to toPlain(it.shareMinor, e.currency) }
+            }
         } else {
             currency = db.expenses().lastCurrency(tripId) ?: home
+            // Group trip: default to the first traveller paying, split equally between everyone.
+            val people = db.trips().travellers(tripId)
+            if (people.size >= 2) {
+                paidBy = people.first().id
+                equalIds = people.map { it.id }
+            }
         }
         loaded = true
     }
@@ -163,7 +181,8 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
     val amount = parseMinor(amountText, currency)
     val rate = if (foreign) rateText.trim().toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO } else BigDecimal.ONE
     val homeAmount = if (amount != null && rate != null) convert(amount, currency, rate, home) else null
-    val canSave = amount != null && amount != 0L && homeAmount != null && categoryId != null
+    val shares = sharesFor(travellers, currency, amount, paidBy, splitMode, equalIds, amountTexts)
+    val canSave = amount != null && amount != 0L && homeAmount != null && categoryId != null && shares != null
 
     Scaffold(
         topBar = {
@@ -247,6 +266,22 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
                 }
             }
 
+            if (travellers.size >= 2) {
+                SplitSection(
+                    travellers = travellers,
+                    currency = currency,
+                    amount = amount,
+                    paidBy = paidBy,
+                    onPaidBy = { paidBy = it },
+                    mode = splitMode,
+                    onMode = { splitMode = it },
+                    equalIds = equalIds,
+                    onEqualIds = { equalIds = it },
+                    amountTexts = amountTexts,
+                    onAmountTexts = { amountTexts = it },
+                )
+            }
+
             Text("Receipt", style = MaterialTheme.typography.labelLarge)
             val current = receipt
             if (current != null) {
@@ -267,7 +302,7 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
                 enabled = canSave,
                 onClick = {
                     scope.launch {
-                        db.expenses().upsert(
+                        db.expenses().save(
                             Expense(
                                 id = expenseId ?: 0,
                                 tripId = tripId,
@@ -280,7 +315,9 @@ fun ExpenseEditScreen(tripId: Long, expenseId: Long?, onDone: () -> Unit) {
                                 note = note.trim(),
                                 paymentMethod = payment,
                                 receiptFile = receipt,
+                                paidById = paidBy.takeIf { shares!!.isNotEmpty() },
                             ),
+                            shares!!,
                         )
                         if (originalReceipt != receipt) deleteReceipt(context, originalReceipt)
                         onDone()

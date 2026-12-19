@@ -2,7 +2,9 @@ package opsjp.roamfund.data.db
 
 import androidx.room.Dao
 import androidx.room.Delete
+import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +22,22 @@ interface TripDao {
 
     @Delete
     suspend fun delete(trip: Trip)
+
+    @Query("SELECT * FROM travellers WHERE tripId = :tripId ORDER BY id")
+    fun observeTravellers(tripId: Long): Flow<List<Traveller>>
+
+    @Query("SELECT * FROM travellers WHERE tripId = :tripId ORDER BY id")
+    suspend fun travellers(tripId: Long): List<Traveller>
+
+    @Upsert
+    suspend fun upsertTraveller(traveller: Traveller): Long
+
+    @Delete
+    suspend fun deleteTraveller(traveller: Traveller)
+
+    /** Expenses this traveller paid for or has a share in. */
+    @Query("SELECT (SELECT COUNT(*) FROM expenses WHERE paidById = :id) + (SELECT COUNT(*) FROM expense_shares WHERE travellerId = :id)")
+    suspend fun travellerUses(id: Long): Int
 }
 
 @Dao
@@ -51,6 +69,27 @@ interface ExpenseDao {
 
     @Delete
     suspend fun delete(expense: Expense)
+
+    @Query("SELECT s.* FROM expense_shares s JOIN expenses e ON e.id = s.expenseId WHERE e.tripId = :tripId")
+    fun observeSharesForTrip(tripId: Long): Flow<List<ExpenseShare>>
+
+    @Query("SELECT * FROM expense_shares WHERE expenseId = :expenseId")
+    suspend fun shares(expenseId: Long): List<ExpenseShare>
+
+    @Query("DELETE FROM expense_shares WHERE expenseId = :expenseId")
+    suspend fun deleteShares(expenseId: Long)
+
+    @Insert
+    suspend fun insertShares(shares: List<ExpenseShare>)
+
+    /** Saves the expense and replaces its shares (traveller id → weight in the expense's currency). Returns its id. */
+    @Transaction
+    suspend fun save(expense: Expense, shares: Map<Long, Long>): Long {
+        val id = upsert(expense).takeIf { expense.id == 0L } ?: expense.id
+        deleteShares(id)
+        insertShares(shares.map { (traveller, weight) -> ExpenseShare(id, traveller, weight) })
+        return id
+    }
 }
 
 @Dao

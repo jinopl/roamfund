@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +52,7 @@ fun TripScreen(
     tripId: Long,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onSplit: () -> Unit,
     onAddExpense: () -> Unit,
     onOpenExpense: (Long) -> Unit,
 ) {
@@ -59,6 +61,8 @@ fun TripScreen(
     val expenses by remember(tripId) { db.expenses().observeForTrip(tripId) }.collectAsState(initial = emptyList())
     val categories by remember { db.categories().observeAll() }.collectAsState(initial = emptyList())
     val byId = categories.associateBy { it.id }
+    val travellers by remember(tripId) { db.trips().observeTravellers(tripId) }.collectAsState(initial = emptyList())
+    val names = travellers.associate { it.id to it.name }
 
     // Download rates while likely online, so adding expenses later works offline.
     val rates = rates()
@@ -69,7 +73,10 @@ fun TripScreen(
             TopAppBar(
                 title = { Text(trip?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = { IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit trip") } },
+                actions = {
+                    IconButton(onClick = onSplit) { Icon(Icons.Default.Person, "Travellers & balances") }
+                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit trip") }
+                },
             )
         },
         floatingActionButton = {
@@ -92,7 +99,7 @@ fun TripScreen(
             }
             days.forEach { (date, list) ->
                 item(key = "day-$date") { DayHeader(date, list.sumOf { it.homeAmountMinor }, t.homeCurrency) }
-                items(list, key = { it.id }) { e -> ExpenseRow(e, byId[e.categoryId], t.homeCurrency, onClick = { onOpenExpense(e.id) }) }
+                items(list, key = { it.id }) { e -> ExpenseRow(e, byId[e.categoryId], names[e.paidById], t.homeCurrency, onClick = { onOpenExpense(e.id) }) }
             }
         }
     }
@@ -139,7 +146,7 @@ private fun DayHeader(date: LocalDate, total: Long, currency: String) {
 }
 
 @Composable
-private fun ExpenseRow(e: Expense, category: Category?, home: String, onClick: () -> Unit) {
+private fun ExpenseRow(e: Expense, category: Category?, paidBy: String?, home: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -148,7 +155,7 @@ private fun ExpenseRow(e: Expense, category: Category?, home: String, onClick: (
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(category?.name ?: "Uncategorised", style = MaterialTheme.typography.bodyLarge)
-            val sub = listOfNotNull(e.note.ifBlank { null }, e.paymentMethod, if (e.receiptFile != null) "📎" else null).joinToString(" · ")
+            val sub = listOfNotNull(e.note.ifBlank { null }, paidBy?.let { "$it paid" }, e.paymentMethod, if (e.receiptFile != null) "📎" else null).joinToString(" · ")
             if (sub.isNotEmpty()) {
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
