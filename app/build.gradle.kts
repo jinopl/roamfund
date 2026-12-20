@@ -47,6 +47,10 @@ android {
         }
         release {
             signingConfig = signingConfigs.findByName("release")
+            // R8: drops unused library code and resources. Libraries ship their own keep rules.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 

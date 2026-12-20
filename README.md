@@ -17,6 +17,7 @@ Needs JDK 17 and the Android SDK (`local.properties` → `sdk.dir=...`).
 ## Releases
 
 Pushing a tag like `v1.2.3` runs `.github/workflows/release.yml`: unit tests, a signed
-release APK (`roamfund-1.2.3.apk` plus its SHA-256), published as a GitHub Release.
+release APK (`roamfund-1.2.3.apk`, its SHA-256 and the R8 mapping file), published as a
+GitHub Release. The app checks for a newer release once a day and offers to download it.
 The signing key lives only in the repository secrets `ROAMFUND_KEYSTORE_BASE64` and
 `ROAMFUND_KEYSTORE_PASSWORD`, never in git.

@@ -49,6 +49,8 @@ jobs:
           mkdir dist
           cp app/build/outputs/apk/release/app-release.apk "dist/roamfund-$VERSION.apk"
           (cd dist && sha256sum "roamfund-$VERSION.apk" > "roamfund-$VERSION.apk.sha256")
+          # Translates shrunk class names in crash reports back to the real ones.
+          cp app/build/outputs/mapping/release/mapping.txt "dist/roamfund-$VERSION-mapping.txt"
 
       - name: Publish release
         if: github.event_name == 'push'
