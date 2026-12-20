@@ -21,6 +21,8 @@ jobs:
       VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the whole history, so the notes can list commits since the last tag
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -56,7 +58,20 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Roamfund $VERSION" --generate-notes
+        run: |
+          # Notes: the "- " bullets (with their indented follow-on lines) of each commit message since the previous tag.
+          PREV=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          {
+            echo "## What's new"
+            echo
+            git log --reverse --format=%B "${PREV:+$PREV..}$GITHUB_REF_NAME" | awk '/^- /{b=1; print; next} b && /^  /{print; next} {b=0}'
+            echo
+            echo "Install: download \`roamfund-$VERSION.apk\` below and open it on your phone."
+            echo
+            if [ -n "$PREV" ]; then echo "**Full changelog**: https://github.com/$GITHUB_REPOSITORY/compare/$PREV...$GITHUB_REF_NAME"; fi
+          } > notes.md
+          cat notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Roamfund $VERSION" --notes-file notes.md
 
       - name: Keep APK as a build artifact
         if: github.event_name == 'workflow_dispatch'
