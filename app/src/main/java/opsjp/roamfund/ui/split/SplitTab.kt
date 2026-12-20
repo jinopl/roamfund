@@ -136,12 +136,18 @@ fun SplitTab(tripId: Long, padding: PaddingValues) {
                 Button(enabled = newName.isNotBlank(), onClick = {
                     val name = newName.trim()
                     newName = ""
-                    scope.launch { db.trips().upsertTraveller(Traveller(tripId = tripId, name = name)) }
+                    val first = travellers.isEmpty()
+                    scope.launch {
+                        // Splitting needs two people; the phone's owner joins as "Me" with the first traveller.
+                        if (first && !name.equals("Me", ignoreCase = true)) db.trips().upsertTraveller(Traveller(tripId = tripId, name = "Me"))
+                        db.trips().upsertTraveller(Traveller(tripId = tripId, name = name))
+                    }
                 }) { Text("Add") }
             }
             if (travellers.size < 2) {
                 Text(
-                    "Add at least two travellers to split expenses.",
+                    if (travellers.isEmpty()) "Add the people travelling with you to split expenses. You're added as \"Me\"."
+                    else "Add at least two travellers to split expenses.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -2,8 +2,8 @@
 
 package opsjp.roamfund.ui.trips
 
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -30,7 +30,6 @@ import opsjp.roamfund.ui.common.CategoryTile
 import opsjp.roamfund.ui.common.CategoryIcon
 import opsjp.roamfund.ui.stats.StatsTab
 import opsjp.roamfund.ui.split.SplitTab
-import opsjp.roamfund.ui.common.BudgetRing
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
@@ -333,11 +332,15 @@ private fun SummaryCard(trip: Trip, expenses: List<Expense>) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(tripStatus(trip.startDate, trip.endDate, today), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Tile("Trip", Modifier.weight(1f), ring = budget?.let { { BudgetRing(s.spent, it, 44.dp, 5.dp, MaterialTheme.typography.labelSmall) } }) {
-                TileAmount(moneyText(s.spent, c))
-                budget?.let { TileNote("of ${formatMoney(it, c)}") }
-                s.remaining?.let {
-                    if (it < 0) TileNote("Over by ${formatMoney(-it, c)}", negative = true) else TileNote("${formatMoney(it, c)} left")
+            Tile("Trip", Modifier.weight(1f)) {
+                val over = s.remaining != null && s.remaining < 0
+                TileAmount(moneyText(s.spent, c), negative = over)
+                if (budget != null) {
+                    TileNote("of ${formatMoney(budget, c)}")
+                    TileBar(s.spent.toFloat() / budget, over)
+                    val percent = "${(s.spent * 100.0 / budget).roundToInt()}%"
+                    if (over) TileNote("Over by ${formatMoney(-s.remaining!!, c)} · $percent", negative = true)
+                    else TileNote("${formatMoney(s.remaining!!, c)} left · $percent")
                 }
             }
             if (underWay) {
@@ -367,18 +370,14 @@ private fun SummaryCard(trip: Trip, expenses: List<Expense>) {
     }
 }
 
-/** One half of the summary: a label (and optional ring) on top, figures below. */
+/** One half of the summary: a label on top, figures below. */
 @Composable
-private fun Tile(label: String, modifier: Modifier, ring: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+private fun Tile(label: String, modifier: Modifier, content: @Composable () -> Unit) {
     Column(
         modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.large).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        // Same header height in both tiles, so the amounts line up.
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            ring?.invoke()
-        }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
         content()
     }
 }
