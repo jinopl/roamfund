@@ -2,6 +2,9 @@
 
 package opsjp.roamfund.ui.trips
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import kotlin.math.roundToInt
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.layout.height
@@ -30,7 +33,6 @@ import opsjp.roamfund.ui.common.CategoryTile
 import opsjp.roamfund.ui.common.CategoryIcon
 import opsjp.roamfund.ui.stats.StatsTab
 import opsjp.roamfund.ui.split.SplitTab
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -118,7 +120,9 @@ fun TripScreen(
     var switching by remember { mutableStateOf(false) }
     var removingPayment by remember { mutableStateOf<Expense?>(null) }
     val allTrips by remember { db.trips().observeAll() }.collectAsState(initial = emptyList())
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Tabs switch by tapping or by swiping the page sideways.
+    val pager = rememberPagerState { TRIP_TABS.size }
+    val tab = pager.currentPage
 
     val shares by remember(tripId) { db.expenses().observeSharesForTrip(tripId) }.collectAsState(initial = emptyList())
     val context = LocalContext.current
@@ -201,7 +205,7 @@ fun TripScreen(
                     TRIP_TABS.forEachIndexed { i, label ->
                         Tab(
                             selected = tab == i,
-                            onClick = { tab = i },
+                            onClick = { scope.launch { pager.animateScrollToPage(i) } },
                             text = { Text(label) },
                             selectedContentColor = MaterialTheme.colorScheme.primary,
                             unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -215,63 +219,67 @@ fun TripScreen(
             if (tab == 0) FloatingActionButton(onClick = onAddExpense) { Icon(Icons.Default.Add, contentDescription = "Add expense") }
         },
     ) { padding ->
-        when (tab) {
-            1 -> { StatsTab(tripId, padding); return@Scaffold }
-            2 -> { SplitTab(tripId, padding); return@Scaffold }
-        }
-        val t = trip ?: return@Scaffold
-        val spending = expenses.filter { !it.settlement }
-        val sharesByExpense = shares.groupBy { it.expenseId }
-        val filtering = searching && (query.isNotBlank() || categoryFilter.isNotEmpty())
-        // Searching finds spending only; settle-up payments show in the plain list.
-        val shown = if (!filtering) expenses else spending.filter { e ->
-            val text = listOfNotNull(e.note, byId[e.categoryId]?.name, e.paymentMethod, names[e.paidById], e.currency).joinToString(" ")
-            text.contains(query.trim(), ignoreCase = true) && (categoryFilter.isEmpty() || e.categoryId in categoryFilter)
-        }
-        val days = shown.groupBy { it.date }
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 88.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            item { SummaryCard(t, spending) }
-            if (searching) {
-                item {
-                    SearchBar(
-                        query = query,
-                        onQuery = { query = it },
-                        categories = categories.filter { c -> spending.any { it.categoryId == c.id } },
-                        selected = categoryFilter,
-                        onSelected = { categoryFilter = it },
-                    )
-                }
-                if (filtering && shown.isEmpty()) {
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("No expenses match", style = MaterialTheme.typography.bodyLarge)
-                            TextButton(onClick = { query = ""; categoryFilter = emptyList() }) { Text("Clear search") }
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
+            when (page) {
+                1 -> StatsTab(tripId, padding)
+                2 -> SplitTab(tripId, padding)
+                else -> {
+                    val t = trip ?: return@HorizontalPager
+                    val spending = expenses.filter { !it.settlement }
+                    val sharesByExpense = shares.groupBy { it.expenseId }
+                    val filtering = searching && (query.isNotBlank() || categoryFilter.isNotEmpty())
+                    // Searching finds spending only; settle-up payments show in the plain list.
+                    val shown = if (!filtering) expenses else spending.filter { e ->
+                        val text = listOfNotNull(e.note, byId[e.categoryId]?.name, e.paymentMethod, names[e.paidById], e.currency).joinToString(" ")
+                        text.contains(query.trim(), ignoreCase = true) && (categoryFilter.isEmpty() || e.categoryId in categoryFilter)
+                    }
+                    val days = shown.groupBy { it.date }
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 88.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        item { SummaryCard(t, spending) }
+                        if (searching) {
+                            item {
+                                SearchBar(
+                                    query = query,
+                                    onQuery = { query = it },
+                                    categories = categories.filter { c -> spending.any { it.categoryId == c.id } },
+                                    selected = categoryFilter,
+                                    onSelected = { categoryFilter = it },
+                                )
+                            }
+                            if (filtering && shown.isEmpty()) {
+                                item {
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("No expenses match", style = MaterialTheme.typography.bodyLarge)
+                                        TextButton(onClick = { query = ""; categoryFilter = emptyList() }) { Text("Clear search") }
+                                    }
+                                }
+                            } else if (filtering) {
+                                item {
+                                    Text(
+                                        "${shown.size} of ${spending.size} expenses · ${formatMoney(shown.sumOf { it.homeAmountMinor }, t.homeCurrency)}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                    )
+                                }
+                            }
                         }
-                    }
-                } else if (filtering) {
-                    item {
-                        Text(
-                            "${shown.size} of ${spending.size} expenses · ${formatMoney(shown.sumOf { it.homeAmountMinor }, t.homeCurrency)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        )
-                    }
-                }
-            }
-            if (expenses.isEmpty()) {
-                item { Text("No expenses yet", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            days.forEach { (date, list) ->
-                item(key = "day-$date") { DayHeader(date, list.filter { !it.settlement }.sumOf { it.homeAmountMinor }, t.homeCurrency) }
-                items(list, key = { it.id }) { e ->
-                    if (e.settlement) {
-                        val to = sharesByExpense[e.id]?.firstOrNull()?.let { names[it.travellerId] }
-                        PaymentRow(e, names[e.paidById], to, onClick = { removingPayment = e })
-                    } else {
-                        ExpenseRow(e, byId[e.categoryId], names[e.paidById], t.homeCurrency, onClick = { onOpenExpense(e.id) })
+                        if (expenses.isEmpty()) {
+                            item { Text("No expenses yet", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                        days.forEach { (date, list) ->
+                            item(key = "day-$date") { DayHeader(date, list.filter { !it.settlement }.sumOf { it.homeAmountMinor }, t.homeCurrency) }
+                            items(list, key = { it.id }) { e ->
+                                if (e.settlement) {
+                                    val to = sharesByExpense[e.id]?.firstOrNull()?.let { names[it.travellerId] }
+                                    PaymentRow(e, names[e.paidById], to, onClick = { removingPayment = e })
+                                } else {
+                                    ExpenseRow(e, byId[e.categoryId], names[e.paidById], t.homeCurrency, onClick = { onOpenExpense(e.id) })
+                                }
+                            }
+                        }
                     }
                 }
             }

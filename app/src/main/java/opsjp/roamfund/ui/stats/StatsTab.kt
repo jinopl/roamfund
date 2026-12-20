@@ -1,5 +1,23 @@
 package opsjp.roamfund.ui.stats
 
+import opsjp.roamfund.ui.common.categoryColor
+import opsjp.roamfund.money.minorDigits
+import opsjp.roamfund.data.db.Category
+import kotlin.math.atan2
+import java.util.Currency
+import java.text.NumberFormat
+import java.math.BigDecimal
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
 import opsjp.roamfund.ui.common.CategoryIcon
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.Canvas
@@ -93,7 +111,10 @@ fun StatsTab(tripId: Long, padding: PaddingValues) {
             HorizontalDivider()
             Text("By category", style = MaterialTheme.typography.titleMedium)
             val byCategory = totalsBy(expenses.map { it.categoryId to it.homeAmountMinor })
-            BarList(byCategory.map { (id, v) -> (byId[id]?.name ?: "Uncategorised") to v }, home, mark) { i -> CategoryIcon(byId[byCategory[i].first]) }
+            // Tapping the donut or its legend picks a category; its bar below stands out.
+            var picked by remember(tripId, byCategory.size) { mutableStateOf<Int?>(null) }
+            CategoryDonut(byCategory.map { (id, v) -> byId[id] to v }, home, picked) { picked = if (picked == it) null else it }
+            BarList(byCategory.map { (id, v) -> (byId[id]?.name ?: "Uncategorised") to v }, home, mark, highlight = picked) { i -> CategoryIcon(byId[byCategory[i].first]) }
 
             HorizontalDivider()
             Text("By payment method", style = MaterialTheme.typography.titleMedium)
@@ -102,14 +123,113 @@ fun StatsTab(tripId: Long, padding: PaddingValues) {
     }
 }
 
+/**
+ * The top five categories as slices plus the rest as one grey slice ("4 more"), so small slices never get too thin to compare.
+ * Tap a slice or legend line to pick a category; tap "4 more" to list the rest. The bar list below has every exact figure.
+ */
+@Composable
+private fun CategoryDonut(rows: List<Pair<Category?, Long>>, currency: String, picked: Int?, onPick: (Int) -> Unit) {
+    val total = rows.sumOf { it.second }
+    if (total <= 0) return
+    val shown = if (rows.size <= 6) rows.size else 5
+    val rest = rows.drop(shown)
+    val restValue = rest.sumOf { it.second }
+    val restColor = MaterialTheme.colorScheme.outline
+    val colors = rows.take(shown).map { categoryColor(it.first) } + restColor
+    val slices = rows.take(shown).map { it.second } + listOfNotNull(restValue.takeIf { rest.isNotEmpty() })
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val pickedSlice = picked?.let { minOf(it, shown) }
+    fun name(c: Category?) = c?.name ?: "Uncategorised"
+    fun percent(v: Long) = "${v * 100 / total}%"
+
+    // Top-aligned, so opening "more" grows the legend without moving the donut.
+    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Box(Modifier.padding(top = 26.dp).size(140.dp), contentAlignment = Alignment.Center) {
+            Canvas(
+                Modifier.fillMaxSize()
+                    .semantics { contentDescription = rows.joinToString(", ", "Spending by category: ") { "${name(it.first)} ${percent(it.second)}" } }
+                    .pointerInput(slices, shown) {
+                        detectTapGestures { p ->
+                            val d = p - Offset(size.width / 2f, size.height / 2f)
+                            if (d.getDistance() > size.width / 2f) return@detectTapGestures
+                            // Angle clockwise from 12 o'clock, where the first slice starts.
+                            val angle = (Math.toDegrees(atan2(d.y, d.x).toDouble()) + 450) % 360
+                            var end = 0.0
+                            slices.forEachIndexed { s, v ->
+                                end += v * 360.0 / total
+                                if (angle < end) {
+                                    if (s == shown) expanded = !expanded else onPick(s)
+                                    return@detectTapGestures
+                                }
+                            }
+                        }
+                    },
+            ) {
+                val stroke = 18.dp.toPx()
+                val radius = size.minDimension / 2 - stroke / 2
+                // A 2dp gap between slices keeps neighbours apart.
+                val gap = if (slices.size > 1) Math.toDegrees(2.dp.toPx() / radius.toDouble()).toFloat() else 0f
+                var start = -90f
+                slices.forEachIndexed { s, v ->
+                    val sweep = v * 360f / total
+                    val dim = pickedSlice != null && pickedSlice != s
+                    drawArc(
+                        colors[s].copy(alpha = if (dim) 0.3f else 1f), start + gap / 2, (sweep - gap).coerceAtLeast(0.5f), false,
+                        topLeft = Offset(stroke / 2, stroke / 2), size = Size(size.width - stroke, size.height - stroke), style = Stroke(stroke),
+                    )
+                    start += sweep
+                }
+            }
+            val (label, value) = picked?.let { name(rows[it].first) to rows[it].second } ?: ("Spent" to total)
+            Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(wholeMoney(value, currency), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            rows.take(shown).forEachIndexed { i, (c, v) -> LegendLine(colors[i], name(c), percent(v), picked == i) { onPick(i) } }
+            if (rest.isNotEmpty()) {
+                LegendLine(restColor, "${rest.size} more ${if (expanded) "▴" else "▾"}", percent(restValue), false) { expanded = !expanded }
+                if (expanded) rest.forEachIndexed { j, (c, v) ->
+                    LegendLine(null, name(c), percent(v), picked == shown + j, Modifier.padding(start = 18.dp)) { onPick(shown + j) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendLine(color: Color?, label: String, percent: String, picked: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 32.dp).clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (color != null) Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
+        val weight = if (picked) FontWeight.SemiBold else null
+        Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(percent, style = MaterialTheme.typography.bodySmall, fontWeight = weight)
+    }
+}
+
+/** The donut's centre has room for whole units only: ₹1,86,695. */
+private fun wholeMoney(amountMinor: Long, currency: String): String =
+    NumberFormat.getCurrencyInstance().apply { this.currency = Currency.getInstance(currency); maximumFractionDigits = 0 }
+        .format(BigDecimal.valueOf(amountMinor, minorDigits(currency)))
+
 /** One row per item: label, amount and share of the total, with a bar scaled to the largest item. */
 @Composable
-private fun BarList(rows: List<Pair<String, Long>>, currency: String, mark: Color, lead: (@Composable (Int) -> Unit)? = null) {
+private fun BarList(rows: List<Pair<String, Long>>, currency: String, mark: Color, highlight: Int? = null, lead: (@Composable (Int) -> Unit)? = null) {
     val total = rows.sumOf { it.second }.takeIf { it > 0 } ?: 1
     val max = rows.maxOf { it.second }.coerceAtLeast(1)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         rows.forEachIndexed { i, (label, value) ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val requester = remember { BringIntoViewRequester() }
+            LaunchedEffect(highlight) { if (highlight == i) requester.bringIntoView() }
+            Column(
+                Modifier.bringIntoViewRequester(requester).alpha(if (highlight == null || highlight == i) 1f else 0.4f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     lead?.invoke(i)
                     Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
