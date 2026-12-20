@@ -1,0 +1,64 @@
+# Pushing a tag like v1.2.3 builds a signed APK and publishes it as a GitHub Release.
+# Run by hand (Actions → Release → Run workflow) to build a signed APK without publishing it.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build, e.g. 1.2.3 (not published)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ROAMFUND_KEYSTORE_BASE64 }}
+          ROAMFUND_KEYSTORE_PASSWORD: ${{ secrets.ROAMFUND_KEYSTORE_PASSWORD }}
+        run: |
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          export ROAMFUND_KEYSTORE="$RUNNER_TEMP/release.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$ROAMFUND_KEYSTORE"
+          ./gradlew assembleRelease -Proamfund.version="$VERSION"
+          rm "$ROAMFUND_KEYSTORE"
+
+      - name: Check signature and name the files
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "SHA-256"
+          mkdir dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/roamfund-$VERSION.apk"
+          (cd dist && sha256sum "roamfund-$VERSION.apk" > "roamfund-$VERSION.apk.sha256")
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Roamfund $VERSION" --generate-notes
+
+      - name: Keep APK as a build artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: roamfund-${{ env.VERSION }}
+          path: dist/
