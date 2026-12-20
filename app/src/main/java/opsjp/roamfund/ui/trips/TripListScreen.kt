@@ -2,6 +2,13 @@
 
 package opsjp.roamfund.ui.trips
 
+import opsjp.roamfund.updates
+import opsjp.roamfund.data.update.LastCheck
+import androidx.core.net.toUri
+import android.content.Intent
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import java.time.LocalDateTime
 import opsjp.roamfund.data.backup.BackupProblem
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -131,6 +138,15 @@ fun TripListScreen(onOpen: (Long) -> Unit, onNew: () -> Unit, onPaymentMethods: 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val groups = groupTrips(list, LocalDate.now())
+            item(key = "greeting") {
+                Text(
+                    homeGreeting(list, LocalDateTime.now()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             items(groups.open, key = { it.id }) { trip ->
                 TripCard(trip, spentByTrip[trip.id] ?: 0, onClick = { onOpen(trip.id) })
             }
@@ -144,8 +160,33 @@ fun TripListScreen(onOpen: (Long) -> Unit, onNew: () -> Unit, onPaymentMethods: 
                     }
                 }
             }
+            item(key = "version") { VersionLine() }
         }
     }
+}
+
+/** "Roamfund 1.0.2 · Up to date", or a newer release to tap and download. */
+@Composable
+private fun VersionLine() {
+    val updates = updates()
+    val context = LocalContext.current
+    val check = remember { updates.lastCheck() }
+    val newer = (check as? LastCheck.Newer)?.release
+    val text = when {
+        updates.debug -> "Roamfund Dev ${updates.current} · debug build"
+        newer != null -> "Roamfund ${updates.current} · ${newer.version} available, tap to download"
+        check == LastCheck.UpToDate -> "Roamfund ${updates.current} · Up to date"
+        else -> "Roamfund ${updates.current}"
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (newer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+            .then(if (newer != null) Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, newer.url.toUri())) } else Modifier)
+            .padding(vertical = 12.dp),
+    )
 }
 
 @Composable

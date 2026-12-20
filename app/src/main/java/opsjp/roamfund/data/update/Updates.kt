@@ -12,6 +12,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+sealed interface LastCheck {
+    data object Unknown : LastCheck
+    data object UpToDate : LastCheck
+    data class Newer(val release: Release) : LastCheck
+}
+
 /** A newer version on GitHub: its version ("1.1.0") and release page. */
 data class Release(val version: String, val url: String)
 
@@ -46,8 +52,8 @@ fun parseRelease(json: String): Release {
  */
 class Updates(private val context: Context) {
     private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
-    private val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-    private val current: String = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
+    val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    val current: String = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
 
     /** The newer release to offer, if any and not dismissed. Checks GitHub when the last check is over a day old. */
     suspend fun available(): Release? = withContext(Dispatchers.IO) {
@@ -66,6 +72,17 @@ class Updates(private val context: Context) {
         val url = prefs.getString("url", null) ?: return@withContext null
         val snoozed = System.currentTimeMillis() - prefs.getLong("laterAt", 0) < DAY_MS
         Release(version, url).takeIf { isNewer(version, current) && !snoozed }
+    }
+
+    /** What the trip list footer says: the newer release from the last check, even after "Later". */
+    fun lastCheck(): LastCheck {
+        val version = prefs.getString("version", null)
+        val url = prefs.getString("url", null)
+        return when {
+            debug || prefs.getLong("checkedAt", 0) == 0L -> LastCheck.Unknown
+            version != null && url != null && isNewer(version, current) -> LastCheck.Newer(Release(version, url))
+            else -> LastCheck.UpToDate
+        }
     }
 
     /** "Later": don't offer an update again for a day. */
