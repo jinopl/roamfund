@@ -128,8 +128,12 @@ fun TripListScreen(onOpen: (Long) -> Unit, onNew: () -> Unit, onPaymentMethods: 
         pendingRestore?.let { RestoreDialog(it, hasTrips = !trips.isNullOrEmpty(), onDone = { pendingRestore = null }) }
         val list = trips ?: return@Scaffold
         if (list.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No trips yet", style = MaterialTheme.typography.bodyLarge)
+            Column(Modifier.fillMaxSize().padding(padding).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp)) {
+                Greeting(list)
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No trips yet", style = MaterialTheme.typography.bodyLarge)
+                }
+                VersionLine()
             }
             return@Scaffold
         }
@@ -138,15 +142,7 @@ fun TripListScreen(onOpen: (Long) -> Unit, onNew: () -> Unit, onPaymentMethods: 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val groups = groupTrips(list, LocalDate.now())
-            item(key = "greeting") {
-                Text(
-                    homeGreeting(list, LocalDateTime.now()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            item(key = "greeting") { Greeting(list) }
             items(groups.open, key = { it.id }) { trip ->
                 TripCard(trip, spentByTrip[trip.id] ?: 0, onClick = { onOpen(trip.id) })
             }
@@ -163,6 +159,17 @@ fun TripListScreen(onOpen: (Long) -> Unit, onNew: () -> Unit, onPaymentMethods: 
             item(key = "version") { VersionLine() }
         }
     }
+}
+
+@Composable
+private fun Greeting(trips: List<Trip>) {
+    Text(
+        homeGreeting(trips, LocalDateTime.now()),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** "Roamfund 1.0.2 · Up to date", or a newer release to tap and download. */
