@@ -355,7 +355,11 @@ fun ExpenseEditScreen(
                     currency = currency,
                     amount = amount,
                     paidBy = paidBy,
-                    onPaidBy = { paidBy = it },
+                    onPaidBy = {
+                        paidBy = it
+                        // An expense saved before the trip had travellers has nobody to split with yet: start with everyone.
+                        if (equalIds.isEmpty()) equalIds = travellers.map { t -> t.id }
+                    },
                     mode = splitMode,
                     onMode = { splitMode = it },
                     equalIds = equalIds,

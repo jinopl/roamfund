@@ -147,7 +147,7 @@ fun SplitTab(tripId: Long, padding: PaddingValues) {
             if (travellers.size < 2) {
                 Text(
                     if (travellers.isEmpty()) "Add the people travelling with you to split expenses. You're added as \"Me\"."
-                    else "Add at least two travellers to split expenses.",
+                    else "Add someone travelling with you to split expenses.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
