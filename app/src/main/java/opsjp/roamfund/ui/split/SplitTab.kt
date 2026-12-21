@@ -49,7 +49,6 @@ import opsjp.roamfund.money.splitTotals
 /** Travellers, balances and settle-up for one trip, shown as a tab of the trip screen. */
 fun SplitTab(tripId: Long, padding: PaddingValues) {
     val db = db()
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val trip by remember(tripId) { db.trips().observe(tripId) }.collectAsState(initial = null)
     val travellers by remember(tripId) { db.trips().observeTravellers(tripId) }.collectAsState(initial = emptyList())
@@ -136,21 +135,9 @@ fun SplitTab(tripId: Long, padding: PaddingValues) {
                 Button(enabled = newName.isNotBlank(), onClick = {
                     val name = newName.trim()
                     newName = ""
-                    val first = travellers.isEmpty()
-                    scope.launch {
-                        // Splitting needs two people; the phone's owner joins as "Me" with the first traveller.
-                        if (first && !name.equals("Me", ignoreCase = true)) db.trips().upsertTraveller(Traveller(tripId = tripId, name = "Me"))
-                        db.trips().upsertTraveller(Traveller(tripId = tripId, name = name))
-                    }
+                    val existing = travellers
+                    scope.launch { namesToAdd(existing, name).forEach { db.trips().upsertTraveller(Traveller(tripId = tripId, name = it)) } }
                 }) { Text("Add") }
-            }
-            if (travellers.size < 2) {
-                Text(
-                    if (travellers.isEmpty()) "Add the people travelling with you to split expenses. You're added as \"Me\"."
-                    else "Add someone travelling with you to split expenses.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
@@ -185,30 +172,88 @@ fun SplitTab(tripId: Long, padding: PaddingValues) {
         )
     }
 
-    editing?.let { t ->
-        var name by rememberSaveable(t.id) { mutableStateOf(t.name) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text("Traveller") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = {
-                    scope.launch { db.trips().upsertTraveller(t.copy(name = name.trim())) }
-                    editing = null
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        if (db.trips().travellerUses(t.id) > 0) {
-                            Toast.makeText(context, "${t.name} is in some expenses, so can't be removed", Toast.LENGTH_LONG).show()
-                        } else {
-                            db.trips().deleteTraveller(t)
-                        }
+    editing?.let { TravellerDialog(it, onDismiss = { editing = null }) }
+}
+
+/** Names to save when [name] joins a trip that has [existing] travellers: splitting needs two people, so "Me" joins with the first. */
+fun namesToAdd(existing: List<Traveller>, name: String): List<String> =
+    if (existing.isEmpty() && !name.equals("Me", ignoreCase = true)) listOf("Me", name) else listOf(name)
+
+/** Rename or remove a traveller; one who is in any expense stays. */
+@Composable
+private fun TravellerDialog(t: Traveller, onDismiss: () -> Unit) {
+    val db = db()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by rememberSaveable(t.id) { mutableStateOf(t.name) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Traveller") },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                scope.launch {
+                    db.trips().upsertTraveller(t.copy(name = name.trim()))
+                    onDismiss()
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    if (db.trips().travellerUses(t.id) > 0) {
+                        Toast.makeText(context, "${t.name} is in some expenses, so can't be removed", Toast.LENGTH_LONG).show()
+                    } else {
+                        db.trips().deleteTraveller(t)
                     }
-                    editing = null
-                }) { Text("Remove") }
-            },
-        )
-    }
+                    onDismiss()
+                }
+            }) { Text("Remove") }
+        },
+    )
+}
+
+/**
+ * Starts splitting on a solo trip: add the people travelling with you. Stays open until the trip has two
+ * travellers; the trip screen then closes it and shows the Split tab.
+ */
+@Composable
+fun SplitExpenseDialog(tripId: Long, travellers: List<Traveller>, onDismiss: () -> Unit) {
+    val db = db()
+    val scope = rememberCoroutineScope()
+    var name by rememberSaveable { mutableStateOf("") }
+    var editing by remember { mutableStateOf<Traveller?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Split expense") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (travellers.isEmpty()) "Add someone travelling with you. You're added as \"Me\"." else "Add someone travelling with you.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                travellers.forEach { t ->
+                    Text(t.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().clickable { editing = t }.padding(vertical = 8.dp))
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                val added = namesToAdd(travellers, name.trim())
+                name = ""
+                scope.launch { added.forEach { db.trips().upsertTraveller(Traveller(tripId = tripId, name = it)) } }
+            }) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+    editing?.let { TravellerDialog(it, onDismiss = { editing = null }) }
 }

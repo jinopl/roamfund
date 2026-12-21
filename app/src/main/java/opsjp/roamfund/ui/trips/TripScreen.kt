@@ -32,6 +32,7 @@ import opsjp.roamfund.ui.common.Choice
 import opsjp.roamfund.ui.common.CategoryTile
 import opsjp.roamfund.ui.common.CategoryIcon
 import opsjp.roamfund.ui.stats.StatsTab
+import opsjp.roamfund.ui.split.SplitExpenseDialog
 import opsjp.roamfund.ui.split.SplitTab
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
@@ -120,13 +121,36 @@ fun TripScreen(
     var switching by remember { mutableStateOf(false) }
     var removingPayment by remember { mutableStateOf<Expense?>(null) }
     val allTrips by remember { db.trips().observeAll() }.collectAsState(initial = emptyList())
-    // Tabs switch by tapping or by swiping the page sideways.
-    val pager = rememberPagerState { TRIP_TABS.size }
-    val tab = pager.currentPage
+    // Tabs switch by tapping or by swiping the page sideways. Split shows once the trip has two travellers.
+    val splitting = travellers.size >= 2
+    val tabs = if (splitting) TRIP_TABS else TRIP_TABS.take(2)
+    val pager = rememberPagerState { tabs.size }
+    // When the Split tab goes, the pager can still be on it for a frame.
+    val tab = pager.currentPage.coerceAtMost(tabs.lastIndex)
+    // "Split expense" on a solo trip asks who's travelling with you.
+    var addingTravellers by rememberSaveable { mutableStateOf(false) }
+    var hadSplit by remember { mutableStateOf(false) }
+    LaunchedEffect(splitting) {
+        // The second traveller just joined from the dialog: show where splitting lives now.
+        if (splitting && addingTravellers) {
+            addingTravellers = false
+            pager.animateScrollToPage(SPLIT_TAB)
+        }
+        // The Split tab went away (travellers removed): back to the expenses.
+        if (!splitting && hadSplit) pager.scrollToPage(0)
+        hadSplit = splitting
+    }
 
     val shares by remember(tripId) { db.expenses().observeSharesForTrip(tripId) }.collectAsState(initial = emptyList())
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val splitExpense: () -> Unit = {
+        if (splitting) {
+            scope.launch { pager.animateScrollToPage(SPLIT_TAB) }
+        } else {
+            addingTravellers = true
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
 
     // Undo for a deleted expense or payment; the receipt photo goes only once Undo is no longer offered.
@@ -198,11 +222,12 @@ fun TripScreen(
                                 exportCsv.launch("${trip?.name ?: "trip"}.csv")
                             })
                             DropdownMenuItem(text = { Text("Edit trip") }, onClick = { menuOpen = false; onEdit() })
+                            DropdownMenuItem(text = { Text("Split expense") }, onClick = { menuOpen = false; splitExpense() })
                         }
                     },
                 )
                 PrimaryTabRow(selectedTabIndex = tab) {
-                    TRIP_TABS.forEachIndexed { i, label ->
+                    tabs.forEachIndexed { i, label ->
                         Tab(
                             selected = tab == i,
                             onClick = { scope.launch { pager.animateScrollToPage(i) } },
@@ -221,8 +246,8 @@ fun TripScreen(
     ) { padding ->
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
             when (page) {
-                1 -> StatsTab(tripId, padding)
-                2 -> SplitTab(tripId, padding)
+                1 -> StatsTab(tripId, padding, onSplit = if (splitting) null else ({ addingTravellers = true }))
+                SPLIT_TAB -> SplitTab(tripId, padding)
                 else -> {
                     val t = trip ?: return@HorizontalPager
                     val spending = expenses.filter { !it.settlement }
@@ -286,6 +311,10 @@ fun TripScreen(
         }
     }
 
+    if (addingTravellers && !splitting) {
+        SplitExpenseDialog(tripId, travellers, onDismiss = { addingTravellers = false })
+    }
+
     removingPayment?.let { e ->
         ConfirmDialog(
             title = "Remove this payment?",
@@ -300,7 +329,8 @@ fun TripScreen(
     }
 }
 
-private val TRIP_TABS = listOf("Expenses", "Stats", "Balances")
+private val TRIP_TABS = listOf("Expenses", "Stats", "Split")
+private const val SPLIT_TAB = 2
 
 @Composable
 private fun SearchBar(query: String, onQuery: (String) -> Unit, categories: List<Category>, selected: List<Long>, onSelected: (List<Long>) -> Unit) {

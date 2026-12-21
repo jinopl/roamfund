@@ -1,5 +1,6 @@
 package opsjp.roamfund.ui.stats
 
+import androidx.compose.material3.TextButton
 import opsjp.roamfund.ui.common.categoryColor
 import opsjp.roamfund.money.minorDigits
 import opsjp.roamfund.data.db.Category
@@ -69,8 +70,8 @@ private val MarkLight = Color(0xFF5E8C00)
 private val MarkDark = Color(0xFF7FAE22)
 
 @Composable
-/** Spend per day, by category and by payment method; a tab of the trip screen. */
-fun StatsTab(tripId: Long, padding: PaddingValues) {
+/** Spend per day, by category and by payment method; a tab of the trip screen. [onSplit] is set on solo trips. */
+fun StatsTab(tripId: Long, padding: PaddingValues, onSplit: (() -> Unit)? = null) {
     val db = db()
     val trip by remember(tripId) { db.trips().observe(tripId) }.collectAsState(initial = null)
     val all by remember(tripId) { db.expenses().observeForTrip(tripId) }.collectAsState(initial = emptyList())
@@ -119,6 +120,12 @@ fun StatsTab(tripId: Long, padding: PaddingValues) {
             HorizontalDivider()
             Text("By payment method", style = MaterialTheme.typography.titleMedium)
             BarList(totalsBy(expenses.map { (it.paymentMethod ?: "Not set") to it.homeAmountMinor }), home, mark)
+
+            if (onSplit != null) {
+                TextButton(onClick = onSplit, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Travelling with others? Split expenses")
+                }
+            }
         }
     }
 }
