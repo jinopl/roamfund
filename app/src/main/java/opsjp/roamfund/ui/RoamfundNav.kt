@@ -1,5 +1,20 @@
 package opsjp.roamfund.ui
 
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ContentTransform
 import opsjp.roamfund.updates
 import opsjp.roamfund.data.update.Release
 import androidx.core.net.toUri
@@ -78,59 +93,71 @@ fun RoamfundNav() {
             modifier = Modifier.weight(1f).then(if (release != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
             backStack = backStack,
             onBack = back,
+            // Short transitions instead of the 700 ms crossfade; Back (and the back gesture) shrinks and fades the page away.
+            transitionSpec = { (slideInHorizontally(tween(300)) { it / 5 } + fadeIn(tween(300))) togetherWith fadeOut(tween(150)) },
+            popTransitionSpec = { popTransform() },
+            predictivePopTransitionSpec = { popTransform() },
             entryProvider = entryProvider {
                 entry<TripsKey> {
-                    TripListScreen(
-                        onOpen = { backStack.add(TripKey(it)) },
-                        onNew = { backStack.add(TripEditKey(null)) },
-                        onPaymentMethods = { backStack.add(PaymentMethodsKey) },
-                    )
+                    Page {
+                        TripListScreen(
+                            onOpen = { backStack.add(TripKey(it)) },
+                            onNew = { backStack.add(TripEditKey(null)) },
+                            onPaymentMethods = { backStack.add(PaymentMethodsKey) },
+                        )
+                    }
                 }
                 entry<TripKey> { key ->
-                    TripScreen(
-                        tripId = key.tripId,
-                        onBack = back,
-                        onSwitchTrip = { id ->
-                            back()
-                            backStack.add(TripKey(id))
-                        },
-                        removed = removed,
-                        onRemovedShown = { removed = null },
-                        onEdit = { backStack.add(TripEditKey(key.tripId)) },
-                        onAddExpense = { backStack.add(ExpenseEditKey(key.tripId, null)) },
-                        onOpenExpense = { backStack.add(ExpenseEditKey(key.tripId, it)) },
-                    )
+                    Page {
+                        TripScreen(
+                            tripId = key.tripId,
+                            onBack = back,
+                            onSwitchTrip = { id ->
+                                back()
+                                backStack.add(TripKey(id))
+                            },
+                            removed = removed,
+                            onRemovedShown = { removed = null },
+                            onEdit = { backStack.add(TripEditKey(key.tripId)) },
+                            onAddExpense = { backStack.add(ExpenseEditKey(key.tripId, null)) },
+                            onOpenExpense = { backStack.add(ExpenseEditKey(key.tripId, it)) },
+                        )
+                    }
                 }
                 entry<TripEditKey> { key ->
-                    TripEditScreen(
-                        tripId = key.tripId,
-                        onBack = back,
-                        onSaved = { id ->
-                            back()
-                            if (key.tripId == null) backStack.add(TripKey(id))
-                        },
-                        onDeleted = {
-                            backStack.clear()
-                            backStack.add(TripsKey)
-                        },
-                    )
+                    Page {
+                        TripEditScreen(
+                            tripId = key.tripId,
+                            onBack = back,
+                            onSaved = { id ->
+                                back()
+                                if (key.tripId == null) backStack.add(TripKey(id))
+                            },
+                            onDeleted = {
+                                backStack.clear()
+                                backStack.add(TripsKey)
+                            },
+                        )
+                    }
                 }
-                entry<PaymentMethodsKey> { PaymentMethodsScreen(onBack = back) }
+                entry<PaymentMethodsKey> { Page { PaymentMethodsScreen(onBack = back) } }
                 entry<ExpenseEditKey> { key ->
-                    ExpenseEditScreen(
-                        tripId = key.tripId,
-                        expenseId = key.expenseId,
-                        copyOf = key.copyOf,
-                        onDone = back,
-                        onDuplicate = { id ->
-                            back()
-                            backStack.add(ExpenseEditKey(key.tripId, null, copyOf = id))
-                        },
-                        onDeleted = {
-                            removed = it
-                            back()
-                        },
-                    )
+                    Page {
+                        ExpenseEditScreen(
+                            tripId = key.tripId,
+                            expenseId = key.expenseId,
+                            copyOf = key.copyOf,
+                            onDone = back,
+                            onDuplicate = { id ->
+                                back()
+                                backStack.add(ExpenseEditKey(key.tripId, null, copyOf = id))
+                            },
+                            onDeleted = {
+                                removed = it
+                                back()
+                            },
+                        )
+                    }
                 }
             },
         )
@@ -153,4 +180,16 @@ private fun UpdateBar(release: Release, onLater: () -> Unit) {
             TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, release.url.toUri())) }) { Text("Download") }
         }
     }
+}
+
+private fun popTransform(): ContentTransform =
+    fadeIn(tween(200)) togetherWith (scaleOut(targetScale = 0.9f, animationSpec = tween(250)) + fadeOut(tween(250)))
+
+/** A screen in the back stack: opaque, with corners that round as it leaves (following the back gesture). */
+@Composable
+private fun Page(content: @Composable () -> Unit) {
+    val corner by LocalNavAnimatedContentScope.current.transition.animateDp(label = "corner") {
+        if (it == EnterExitState.PostExit) 32.dp else 0.dp
+    }
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.background)) { content() }
 }
