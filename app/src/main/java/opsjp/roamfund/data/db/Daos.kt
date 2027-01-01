@@ -102,6 +102,18 @@ interface BackupDao {
     @Query("SELECT * FROM expense_shares ORDER BY expenseId, travellerId") suspend fun shares(): List<ExpenseShare>
     @Query("SELECT * FROM payment_methods ORDER BY id") suspend fun paymentMethods(): List<PaymentMethod>
 
+    /** Everything at one moment, so an expense saved meanwhile can't end up half in the backup. */
+    @Transaction
+    suspend fun snapshot(exportedAt: String) = BackupData(
+        exportedAt = exportedAt,
+        categories = categories(),
+        trips = trips(),
+        travellers = travellers(),
+        expenses = expenses(),
+        shares = shares(),
+        paymentMethods = paymentMethods(),
+    )
+
     // Deleting trips cascades to their travellers, expenses and shares.
     @Query("DELETE FROM trips") suspend fun clearTrips()
     @Query("DELETE FROM categories") suspend fun clearCategories()

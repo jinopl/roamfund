@@ -15,4 +15,9 @@ class MainActivity : ComponentActivity() {
             RoamfundTheme { RoamfundNav() }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        (application as RoamfundApp).drive.backUpIfDue()
+    }
 }

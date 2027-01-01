@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -39,6 +40,12 @@ data class BackupData(
 )
 
 private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
+
+/** The same for two snapshots with the same contents, whenever they were taken. */
+fun contentHash(data: BackupData): String {
+    val text = json.encodeToString(BackupData.serializer(), data.copy(exportedAt = ""))
+    return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+}
 
 /** Writes [data] and the receipt files it refers to (from [receiptsDir]) as a zip. Missing photos are skipped. */
 fun writeBackup(out: OutputStream, data: BackupData, receiptsDir: File) {

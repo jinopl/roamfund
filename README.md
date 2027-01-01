@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/jinopl/roamfund)](https://github.com/jinopl/roamfund/releases/latest)
 
 Personal travel expense tracker for Android. Unlimited trips, any currency,
-cost splitting on one phone, backup to a file (Google Drive backup is planned).
+cost splitting on one phone, backup to a file or to your own Google Drive.
 
 - Trip budget and today's spend at a glance
 - Expenses in any currency, converted at the day's exchange rate (works offline)

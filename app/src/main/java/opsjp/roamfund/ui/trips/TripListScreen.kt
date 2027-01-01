@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -82,6 +83,7 @@ fun TripListScreen(onOpen: (Long) -> Unit, onNew: () -> Unit, onPaymentMethods: 
     val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<Uri?>(null) }
+    var driveOpen by rememberSaveable { mutableStateOf(false) }
     var showCompleted by rememberSaveable { mutableStateOf(false) }
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
@@ -102,9 +104,11 @@ fun TripListScreen(onOpen: (Long) -> Unit, onNew: () -> Unit, onPaymentMethods: 
             TopAppBar(
                 title = { Text("Roamfund") },
                 actions = {
+                    trips?.let { DriveButton(hasTrips = it.isNotEmpty(), onOpen = { driveOpen = true }) }
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(text = { Text("Payment methods") }, onClick = { menuOpen = false; onPaymentMethods() })
+                        DropdownMenuItem(text = { Text("Google Drive backup") }, onClick = { menuOpen = false; driveOpen = true })
                         DropdownMenuItem(text = { Text("Back up to file") }, onClick = {
                             menuOpen = false
                             exportTo.launch("roamfund-backup-${LocalDate.now()}.zip")
@@ -127,11 +131,15 @@ fun TripListScreen(onOpen: (Long) -> Unit, onNew: () -> Unit, onPaymentMethods: 
     ) { padding ->
         pendingRestore?.let { RestoreDialog(it, hasTrips = !trips.isNullOrEmpty(), onDone = { pendingRestore = null }) }
         val list = trips ?: return@Scaffold
+        if (driveOpen) DriveDialog(hasTrips = list.isNotEmpty(), onDismiss = { driveOpen = false })
         if (list.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(padding).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp)) {
                 Greeting(list)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("No trips yet", style = MaterialTheme.typography.bodyLarge)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No trips yet", style = MaterialTheme.typography.bodyLarge)
+                        TextButton(onClick = { driveOpen = true }) { Text("Restore from Google Drive") }
+                    }
                 }
                 VersionLine()
             }

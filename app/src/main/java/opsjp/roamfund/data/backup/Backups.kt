@@ -12,22 +12,17 @@ import opsjp.roamfund.data.db.RoamfundDb
 class Backups(private val context: Context, private val db: RoamfundDb) {
     private val receipts = File(context.filesDir, "receipts")
 
-    suspend fun snapshot(): BackupData = with(db.backup()) {
-        BackupData(
-            exportedAt = Instant.now().toString(),
-            categories = categories(),
-            trips = trips(),
-            travellers = travellers(),
-            expenses = expenses(),
-            shares = shares(),
-            paymentMethods = paymentMethods(),
-        )
-    }
+    suspend fun snapshot(): BackupData = db.backup().snapshot(exportedAt = Instant.now().toString())
 
     suspend fun export(target: Uri) = withContext(Dispatchers.IO) {
         val data = snapshot()
         val out = context.contentResolver.openOutputStream(target, "wt") ?: throw BackupProblem("Couldn't write the backup there. Try another folder, like Downloads.")
         out.use { writeBackup(it, data, receipts) }
+    }
+
+    /** Writes a backup to [target] and returns what went into it. */
+    suspend fun export(target: File): BackupData = withContext(Dispatchers.IO) {
+        snapshot().also { data -> target.outputStream().use { writeBackup(it, data, receipts) } }
     }
 
     /** Replaces all data with the backup. Nothing changes if the file can't be read. Returns the number of trips restored. */
