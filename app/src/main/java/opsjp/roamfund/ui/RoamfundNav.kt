@@ -20,7 +20,7 @@ import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ContentTransform
 import opsjp.roamfund.updates
-import opsjp.roamfund.data.update.UpdateState
+import opsjp.roamfund.data.update.Release
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -28,7 +28,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -88,14 +87,14 @@ fun RoamfundNav() {
     }
     if (!routed) return
 
-    // A newer release on GitHub shows as a bar under every screen until installed or put off.
+    // A newer release on GitHub shows as a bar under every screen until updated or put off.
     val updates = updates()
     val update by updates.state.collectAsState()
-    val offerUpdate = update.newer != null && !update.later
+    val offered = update.newer.takeIf { !update.later }
 
     Column {
         NavDisplay(
-            modifier = Modifier.weight(1f).then(if (offerUpdate) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
+            modifier = Modifier.weight(1f).then(if (offered != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
             backStack = backStack,
             onBack = back,
             // Short transitions instead of the 700 ms crossfade; Back (and the back gesture) shrinks and fades the page away.
@@ -166,53 +165,38 @@ fun RoamfundNav() {
                 }
             },
         )
-        if (offerUpdate) UpdateBar(update, onLater = updates::later, onInstall = updates::install)
+        if (offered != null) UpdateBar(offered, onLater = updates::later, onDownload = updates::download)
     }
 }
 
 @Composable
-private fun UpdateBar(update: UpdateState, onLater: () -> Unit, onInstall: () -> Unit) {
-    val version = update.newer?.version
-    val percent = update.percent
-    val notes = update.newer?.notes.orEmpty()
-    val hasNotes = notes.isNotEmpty() && percent == null && !update.downloadFailed
+private fun UpdateBar(release: Release, onLater: () -> Unit, onDownload: () -> Unit) {
+    val notes = release.notes
     var notesOpen by rememberSaveable { mutableStateOf(false) }
     if (notesOpen) {
         AlertDialog(
             onDismissRequest = { notesOpen = false },
-            title = { Text("What's new in $version") },
+            title = { Text("What's new in ${release.version}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     notes.forEach { Row { Text("•  "); Text(it) } }
                 }
             },
-            confirmButton = { TextButton(onClick = { notesOpen = false; onInstall() }) { Text("Install") } },
+            confirmButton = { TextButton(onClick = { notesOpen = false; onDownload() }) { Text("Download") } },
             dismissButton = { TextButton(onClick = { notesOpen = false; onLater() }) { Text("Later") } },
         )
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.navigationBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f).then(if (hasNotes) Modifier.clickable { notesOpen = true } else Modifier).padding(vertical = 6.dp)) {
-                    Text(
-                        when {
-                            percent != null -> "Downloading Roamfund $version · $percent%"
-                            update.downloadFailed -> "Couldn't download the update. Check your internet connection."
-                            else -> "Roamfund $version is available"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (hasNotes) Text("What's new", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
-                if (percent == null) {
-                    TextButton(onClick = onLater) { Text("Later") }
-                    TextButton(onClick = onInstall) { Text(if (update.downloadFailed) "Try again" else "Install") }
-                }
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).then(if (notes.isNotEmpty()) Modifier.clickable { notesOpen = true } else Modifier).padding(vertical = 6.dp)) {
+                Text("Roamfund ${release.version} is available", style = MaterialTheme.typography.bodyMedium)
+                if (notes.isNotEmpty()) Text("What's new", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
-            if (percent != null) LinearProgressIndicator(progress = { percent / 100f }, Modifier.fillMaxWidth())
+            TextButton(onClick = onLater) { Text("Later") }
+            TextButton(onClick = onDownload) { Text("Download") }
         }
     }
 }

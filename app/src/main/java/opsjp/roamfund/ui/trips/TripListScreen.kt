@@ -177,7 +177,7 @@ private fun Greeting(trips: List<Trip>) {
     )
 }
 
-/** "Roamfund 1.0.2 · Up to date · Check for updates": tap to check, or to install a newer release. */
+/** "Roamfund 1.0.2 · Up to date · Check for updates": tap to check, or to download a newer release. */
 @Composable
 private fun VersionLine() {
     val updates = updates()
@@ -186,7 +186,7 @@ private fun VersionLine() {
     val text = when {
         updates.debug -> "Roamfund Dev ${updates.current} · debug build"
         state.checking -> "Roamfund ${updates.current} · Checking for updates…"
-        newer != null -> "Roamfund ${updates.current} · ${newer.version} available, tap to install"
+        newer != null -> "Roamfund ${updates.current} · ${newer.version} available, tap to download"
         state.checkFailed -> "Roamfund ${updates.current} · Couldn't check for updates, tap to try again"
         state.checked -> "Roamfund ${updates.current} · Up to date · Check for updates"
         else -> "Roamfund ${updates.current} · Check for updates"
@@ -197,7 +197,7 @@ private fun VersionLine() {
         color = if (newer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth()
-            .then(if (updates.debug) Modifier else Modifier.clickable { if (newer != null) updates.install() else updates.check() })
+            .then(if (updates.debug) Modifier else Modifier.clickable { if (newer != null) updates.download() else updates.check() })
             .padding(vertical = 12.dp),
     )
 }
