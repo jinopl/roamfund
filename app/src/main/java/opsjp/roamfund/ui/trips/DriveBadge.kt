@@ -23,7 +23,7 @@ import opsjp.roamfund.data.backup.DriveState
 import opsjp.roamfund.drive
 import opsjp.roamfund.ui.icons.CloudIcons
 
-enum class DriveBadge { Invite, Off, NotYet, Saving, Saved, Attention }
+enum class DriveBadge { Invite, Off, NotYet, Changed, Saving, Saved, Attention }
 
 /** [DriveBadge.Invite] stops once the user has looked at the backup window, so nobody is nagged. */
 fun driveBadge(state: DriveState, hasTrips: Boolean) = when {
@@ -31,6 +31,7 @@ fun driveBadge(state: DriveState, hasTrips: Boolean) = when {
     state.busy -> DriveBadge.Saving
     state.needsSignIn || state.found != null || state.overdue -> DriveBadge.Attention
     state.lastBackup == null -> DriveBadge.NotYet
+    state.changed -> DriveBadge.Changed
     else -> DriveBadge.Saved
 }
 
@@ -44,8 +45,9 @@ fun DriveButton(hasTrips: Boolean, onOpen: () -> Unit) {
         DriveBadge.Attention -> Pill(CloudIcons.Alert, "Check backup", colors.errorContainer, colors.onErrorContainer, onOpen)
         DriveBadge.Off -> Quiet(CloudIcons.Off, "Google Drive backup is off", colors.onSurfaceVariant, onOpen)
         DriveBadge.NotYet -> Quiet(CloudIcons.Upload, "Not backed up to Google Drive yet", colors.onSurfaceVariant, onOpen)
+        DriveBadge.Changed -> Quiet(CloudIcons.Upload, "Changes not backed up to Google Drive yet", colors.onSurfaceVariant, onOpen)
         DriveBadge.Saving -> Quiet(CloudIcons.Upload, "Backing up to Google Drive", colors.primary, onOpen)
-        DriveBadge.Saved -> Quiet(CloudIcons.Done, "Backed up to Google Drive", colors.onSurfaceVariant, onOpen)
+        DriveBadge.Saved -> Quiet(CloudIcons.Done, "Backed up to Google Drive", colors.primary, onOpen)
     }
 }
 

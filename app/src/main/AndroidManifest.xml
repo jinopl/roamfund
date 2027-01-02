@@ -3,6 +3,8 @@
 
     <!-- Exchange rates, update checks and the optional Google Drive backup. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets Roamfund open Android's installer for its own updates. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".RoamfundApp"
@@ -20,7 +22,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Lets the camera app write a receipt photo into our cache. -->
+        <!-- Lets the camera app write a receipt photo into our cache, and Android's installer read an update from it. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

@@ -61,6 +61,7 @@ import java.time.LocalDate
 import opsjp.roamfund.db
 import opsjp.roamfund.money.dailyTotals
 import opsjp.roamfund.money.formatMoney
+import opsjp.roamfund.money.percentOf
 import opsjp.roamfund.money.summarize
 import opsjp.roamfund.money.totalsBy
 import opsjp.roamfund.ui.common.dayFormat
@@ -147,7 +148,7 @@ private fun CategoryDonut(rows: List<Pair<Category?, Long>>, currency: String, p
     var expanded by rememberSaveable { mutableStateOf(false) }
     val pickedSlice = picked?.let { minOf(it, shown) }
     fun name(c: Category?) = c?.name ?: "Uncategorised"
-    fun percent(v: Long) = "${v * 100 / total}%"
+    fun percent(v: Long) = percentOf(v, total)
 
     // Top-aligned, so opening "more" grows the legend without moving the donut.
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -224,11 +225,10 @@ private fun wholeMoney(amountMinor: Long, currency: String): String =
     NumberFormat.getCurrencyInstance().apply { this.currency = Currency.getInstance(currency); maximumFractionDigits = 0 }
         .format(BigDecimal.valueOf(amountMinor, minorDigits(currency)))
 
-/** One row per item: label, amount and share of the total, with a bar scaled to the largest item. */
+/** One row per item: label, amount and share of the total, with a bar as long as that share. */
 @Composable
 private fun BarList(rows: List<Pair<String, Long>>, currency: String, mark: Color, highlight: Int? = null, lead: (@Composable (Int) -> Unit)? = null) {
     val total = rows.sumOf { it.second }.takeIf { it > 0 } ?: 1
-    val max = rows.maxOf { it.second }.coerceAtLeast(1)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         rows.forEachIndexed { i, (label, value) ->
             val requester = remember { BringIntoViewRequester() }
@@ -241,11 +241,11 @@ private fun BarList(rows: List<Pair<String, Long>>, currency: String, mark: Colo
                     lead?.invoke(i)
                     Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Text(
-                        "${formatMoney(value, currency)} · ${(value * 100 / total).coerceAtLeast(0)}%",
+                        "${formatMoney(value, currency)} · ${percentOf(value, total)}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                val fraction = (value.toFloat() / max).coerceIn(0f, 1f)
+                val fraction = (value.toFloat() / total).coerceIn(0f, 1f)
                 Box(Modifier.fillMaxWidth().height(8.dp)) {
                     if (fraction > 0f) {
                         Box(

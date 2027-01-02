@@ -60,11 +60,21 @@ fun DriveDialog(hasTrips: Boolean, onDismiss: () -> Unit) {
                     },
                 )
                 if (found == null && connected) {
-                    Text(
-                        "${state.email}\n" + (state.lastBackup?.let { "Last backup: ${it.display()}" } ?: "Not backed up yet"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column {
+                        Text(
+                            "${state.email}\n" + (state.lastBackup?.let { "Last backup: ${it.display()}" } ?: "Not backed up yet"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        // An app with no trips is never backed up, so there is nothing to promise.
+                        if (state.lastBackup != null && hasTrips) {
+                            Text(
+                                if (state.changed) "Changes since then aren't backed up yet" else "Everything is backed up",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (state.changed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
                 if (!connected) OptionalNote()
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())

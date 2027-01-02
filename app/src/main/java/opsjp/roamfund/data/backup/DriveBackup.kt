@@ -38,6 +38,7 @@ private const val WEEK_MS = 7 * DAY_MS
  * [email] is null until connected. [found] is a backup in Drive waiting for the user to restore or replace it.
  * [needsSignIn]: Google wants the user to allow access again.
  * [overdue]: the daily backup keeps failing. [seen]: the user has opened the backup window before.
+ * [hash] and [savedHash] are the content hashes of the app now and of its last backup.
  */
 data class DriveState(
     val email: String? = null,
@@ -48,7 +49,12 @@ data class DriveState(
     val overdue: Boolean = false,
     val seen: Boolean = false,
     val message: String? = null,
-)
+    val hash: String? = null,
+    val savedHash: String? = null,
+) {
+    /** Something isn't in the last backup. True until the first check, so the app never claims too much. */
+    val changed get() = hash == null || hash != savedHash
+}
 
 /** True when Drive holds a backup this phone didn't write last, so it mustn't be replaced without asking. */
 fun isUnknownBackup(remote: DriveFile?, lastMd5: String?) = remote != null && remote.md5 != lastMd5
@@ -69,9 +75,14 @@ class DriveBackup(private val context: Context, private val backups: Backups) {
             email = prefs.getString("email", null),
             lastBackup = prefs.getLong("lastAt", 0).takeIf { it > 0 }?.let(Instant::ofEpochMilli),
             seen = prefs.getBoolean("seen", false),
+            savedHash = prefs.getString("hash", null),
         ),
     )
     val state: StateFlow<DriveState> = _state
+
+    init {
+        scope.launch { backups.hash.collect { hash -> _state.update { it.copy(hash = hash) } } }
+    }
 
     /** Starts connecting. [askUser] gets Google's account and permission screen when it has to be shown. */
     fun connect(askUser: (PendingIntent) -> Unit) = run {
@@ -110,7 +121,7 @@ class DriveBackup(private val context: Context, private val backups: Backups) {
         if (_state.value.email == null || _state.value.needsSignIn || System.currentTimeMillis() - last < DAY_MS) return
         run(quiet = true) {
             val data = backups.snapshot()
-            if (data.trips.isNotEmpty() && contentHash(data) != prefs.getString("hash", null)) save(replace = false)
+            if (data.trips.isNotEmpty() && contentHash(data) != _state.value.savedHash) save(replace = false)
         }
     }
 
@@ -148,7 +159,7 @@ class DriveBackup(private val context: Context, private val backups: Backups) {
     /** Stops backing up. The backup stays in Drive. */
     fun disconnect() {
         prefs.edit().clear().putBoolean("seen", true).apply()
-        _state.value = DriveState(seen = true)
+        _state.update { DriveState(seen = true, hash = it.hash) }
     }
 
     private suspend fun lookUp() {
@@ -174,7 +185,7 @@ class DriveBackup(private val context: Context, private val backups: Backups) {
 
     private fun remember(file: DriveFile, hash: String) {
         prefs.edit().putString("md5", file.md5).putString("hash", hash).putLong("lastAt", file.modified.toEpochMilli()).apply()
-        _state.update { it.copy(found = null, lastBackup = file.modified, overdue = false) }
+        _state.update { it.copy(found = null, lastBackup = file.modified, overdue = false, savedHash = hash) }
     }
 
     private suspend fun authorize(): AuthorizationResult {

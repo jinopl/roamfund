@@ -18,6 +18,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        (application as RoamfundApp).drive.backUpIfDue()
+        val app = application as RoamfundApp
+        app.drive.backUpIfDue()
+        app.updates.checkIfDue()
     }
 }

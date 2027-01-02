@@ -51,12 +51,14 @@ class DriveTest {
     }
 
     @Test fun homeBadge() {
-        val on = DriveState(email = "a", lastBackup = file.modified)
+        val on = DriveState(email = "a", lastBackup = file.modified, hash = "h1", savedHash = "h1")
         assertEquals(DriveBadge.Invite, driveBadge(DriveState(), hasTrips = true))
         assertEquals(DriveBadge.Off, driveBadge(DriveState(), hasTrips = false))
         assertEquals(DriveBadge.Off, driveBadge(DriveState(seen = true), hasTrips = true))
         assertEquals(DriveBadge.NotYet, driveBadge(DriveState(email = "a"), hasTrips = true))
         assertEquals(DriveBadge.Saved, driveBadge(on, hasTrips = true))
+        assertEquals(DriveBadge.Changed, driveBadge(on.copy(hash = "h2"), hasTrips = true))
+        assertEquals(DriveBadge.Changed, driveBadge(on.copy(hash = null), hasTrips = true)) // not checked yet
         assertEquals(DriveBadge.Saving, driveBadge(on.copy(busy = true), hasTrips = true))
         assertEquals(DriveBadge.Attention, driveBadge(on.copy(found = file), hasTrips = true))
         assertEquals(DriveBadge.Attention, driveBadge(on.copy(needsSignIn = true), hasTrips = true))

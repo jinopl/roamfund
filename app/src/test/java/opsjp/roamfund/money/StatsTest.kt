@@ -35,4 +35,12 @@ class StatsTest {
     @Test fun futureTripWithNoSpendShowsStartDay() {
         assertEquals(listOf(d(10) to 0L), dailyTotals(emptyList(), start = d(10), end = d(12), today = d(1)))
     }
+
+    @Test fun percentagesAreRounded() {
+        val categories = listOf(3_170_000L, 290_500L, 69_500L, 8_000L)
+        assertEquals(listOf("90%", "8%", "2%", "<1%"), categories.map { percentOf(it, categories.sum()) })
+        assertEquals("100%", percentOf(5, 5))
+        assertEquals("0%", percentOf(0, 5))
+        assertEquals("0%", percentOf(-5, 5)) // refunds outweigh spending
+    }
 }

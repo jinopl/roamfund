@@ -3,9 +3,6 @@
 package opsjp.roamfund.ui.trips
 
 import opsjp.roamfund.updates
-import opsjp.roamfund.data.update.LastCheck
-import androidx.core.net.toUri
-import android.content.Intent
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import java.time.LocalDateTime
@@ -180,18 +177,19 @@ private fun Greeting(trips: List<Trip>) {
     )
 }
 
-/** "Roamfund 1.0.2 · Up to date", or a newer release to tap and download. */
+/** "Roamfund 1.0.2 · Up to date · Check for updates": tap to check, or to install a newer release. */
 @Composable
 private fun VersionLine() {
     val updates = updates()
-    val context = LocalContext.current
-    val check = remember { updates.lastCheck() }
-    val newer = (check as? LastCheck.Newer)?.release
+    val state by updates.state.collectAsState()
+    val newer = state.newer
     val text = when {
         updates.debug -> "Roamfund Dev ${updates.current} · debug build"
-        newer != null -> "Roamfund ${updates.current} · ${newer.version} available, tap to download"
-        check == LastCheck.UpToDate -> "Roamfund ${updates.current} · Up to date"
-        else -> "Roamfund ${updates.current}"
+        state.checking -> "Roamfund ${updates.current} · Checking for updates…"
+        newer != null -> "Roamfund ${updates.current} · ${newer.version} available, tap to install"
+        state.checkFailed -> "Roamfund ${updates.current} · Couldn't check for updates, tap to try again"
+        state.checked -> "Roamfund ${updates.current} · Up to date · Check for updates"
+        else -> "Roamfund ${updates.current} · Check for updates"
     }
     Text(
         text,
@@ -199,7 +197,7 @@ private fun VersionLine() {
         color = if (newer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth()
-            .then(if (newer != null) Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, newer.url.toUri())) } else Modifier)
+            .then(if (updates.debug) Modifier else Modifier.clickable { if (newer != null) updates.install() else updates.check() })
             .padding(vertical = 12.dp),
     )
 }

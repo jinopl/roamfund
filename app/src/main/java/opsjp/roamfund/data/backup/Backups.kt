@@ -5,6 +5,10 @@ import android.net.Uri
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import opsjp.roamfund.data.db.RoamfundDb
 
@@ -13,6 +17,13 @@ class Backups(private val context: Context, private val db: RoamfundDb) {
     private val receipts = File(context.filesDir, "receipts")
 
     suspend fun snapshot(): BackupData = db.backup().snapshot(exportedAt = Instant.now().toString())
+
+    /** The [contentHash] of everything in the app, again after each change. */
+    val hash: Flow<String> = db.invalidationTracker
+        .createFlow("trips", "categories", "travellers", "expenses", "expense_shares", "payment_methods")
+        .conflate()
+        .map { contentHash(snapshot()) }
+        .flowOn(Dispatchers.Default)
 
     suspend fun export(target: Uri) = withContext(Dispatchers.IO) {
         val data = snapshot()
